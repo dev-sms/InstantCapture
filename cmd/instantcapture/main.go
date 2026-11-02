@@ -15,7 +15,7 @@ import (
 	"instantcapture/internal/workflow"
 )
 
-const version = "0.1.0-dev"
+const version = "0.2.0-dev"
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
