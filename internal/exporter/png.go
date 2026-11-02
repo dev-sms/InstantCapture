@@ -17,7 +17,6 @@ import (
 
 	"github.com/fogleman/gg"
 	"github.com/go-text/typesetting/segmenter"
-	"golang.design/x/clipboard"
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gobold"
@@ -388,19 +387,6 @@ func drawCommand(ctx *gg.Context, command editor.RenderCommand) error {
 	return nil
 }
 
-func CopyPNG(img image.Image) error {
-	data, err := EncodePNG(img)
-	if err != nil {
-		return err
-	}
-
-	if err := clipboard.Init(); err != nil {
-		return fmt.Errorf("initialize clipboard: %w", err)
-	}
-	clipboard.Write(clipboard.FmtImage, data)
-	return nil
-}
-
 func SavePNG(path string, img image.Image) error {
 	data, err := EncodePNG(img)
 	if err != nil {
@@ -438,10 +424,7 @@ func SaveImage(path string, img image.Image) error {
 			return fmt.Errorf("encode png: %w", err)
 		}
 	case ".jpg", ".jpeg":
-		background := image.NewRGBA(img.Bounds())
-		draw.Draw(background, background.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
-		draw.Draw(background, background.Bounds(), img, img.Bounds().Min, draw.Over)
-		if err := jpeg.Encode(&buf, background, &jpeg.Options{Quality: 95}); err != nil {
+		if err := jpeg.Encode(&buf, flattenOnWhite(img), &jpeg.Options{Quality: 95}); err != nil {
 			return fmt.Errorf("encode jpeg: %w", err)
 		}
 	case ".gif":

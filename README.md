@@ -9,7 +9,7 @@ InstantCapture is a Windows screen capture and annotation tool written in Go.
 - Capture a region, window, freeform shape, full monitor, or scrolling content from a global hotkey.
 - Re-capture saved screen regions instantly, or capture straight to the clipboard without opening the editor.
 - Annotate with pen, shapes, arrows, text, highlighter, and mosaic; crop, rotate, and flip.
-- Copy the result as PNG or save it to disk; browse earlier captures in the side filmstrip.
+- Copy the result as PNG or JPEG at a chosen quality and scale, or save it to disk; browse earlier captures in the side filmstrip.
 
 ## Requirements
 
@@ -34,6 +34,8 @@ InstantCapture makes no network connections. Captures go to the clipboard and, w
 4. Drag a rectangle in the overlay to crop the target region, or press `Esc` to cancel.
 5. Draw with the straight/free/rectangle-fill pen, rectangle, arrow, highlighter, or straight/free/rectangle mosaic tool in the editor window.
 6. Click `Copy PNG` / `Save PNG`, or press `Ctrl+C` / `Ctrl+S`.
+
+The dropdown next to the copy button picks the clipboard format: PNG at full or half size, or JPEG at high or normal quality. `세부 설정…` at the bottom of the dropdown opens a dialog for exact JPEG quality (30–100) and scale (10–100%). The copy puts the encoded PNG/JPEG on the clipboard along with a bitmap fallback, so Office apps such as PowerPoint embed the file as-is instead of converting it, and choosing JPEG or a smaller scale keeps documents small. This setting does not change the format of saved files.
 
 In Scroll mode, drag the viewport region to include. InstantCapture then controls one wheel step at a time, captures only after the content settles, stops at the detected end, and restores the original scroll position before stitching.
 

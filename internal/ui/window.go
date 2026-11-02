@@ -360,7 +360,8 @@ type windowUI struct {
 	captureHotkey           func()
 	rebindHotkey            func(hotkey.Binding, func()) error
 	saveConfig              func(config.Config) error
-	copyPNG                 func() error
+	copyImage               func() error
+	copyFormat              copyFormatState
 	trayHidden              bool
 	hasFocused              bool
 	trayAvailable           bool
@@ -811,6 +812,8 @@ func (u *windowUI) layout(gtx layout.Context, w *app.Window) layout.Dimensions {
 				u.hideForEscape()
 			}
 		}
+	} else if u.copyFormat.menuOpen || u.copyFormat.detailsOpen {
+		u.handleCopyFormatKeys(gtx)
 	} else if u.textEditing {
 		u.handleTextEditingKeys(gtx)
 	} else if !u.showModeDropdown {
@@ -820,6 +823,7 @@ func (u *windowUI) layout(gtx layout.Context, w *app.Window) layout.Dimensions {
 	}
 	u.handlePendingExternalActions(w)
 	u.handleButtons(gtx, w)
+	u.handleCopyFormatButtons(gtx)
 
 	toolbarHeight := 0
 	dropdownHeight := 0
@@ -849,8 +853,10 @@ func (u *windowUI) layout(gtx layout.Context, w *app.Window) layout.Dimensions {
 	)
 	u.layoutCropMagnifierOverlay(gtx, toolbarHeight, toolbarHeight+dropdownHeight)
 	u.layoutFilmstripHoverPreview(gtx)
+	u.layoutCopyFormatDismissLayer(gtx)
 	u.layoutToast(gtx)
 	u.layoutSettingsModal(gtx)
+	u.layoutCopyFormatDetailsModal(gtx)
 	u.layoutColorPickerModal(gtx)
 	u.layoutDropOverlay(gtx)
 	return dims
@@ -1044,6 +1050,7 @@ func (u *windowUI) layoutSingleRowToolbar(gtx layout.Context) layout.Dimensions 
 			return toggleButton(u.theme, &u.autoSaveButton, "자동 저장 "+onOff(u.appConfig.AutoSave), u.appConfig.AutoSave).Layout(gtx)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.layoutCopyButton(gtx) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.layoutCopyFormatButton(gtx) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.layoutSaveButton(gtx) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return toggleButton(u.theme, &u.settingsButton, "설정", u.showSettings).Layout(gtx)
@@ -1065,6 +1072,9 @@ func (u *windowUI) layoutPrimaryToolbar(gtx layout.Context) layout.Dimensions {
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return u.layoutCopyButton(gtx)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.layoutCopyFormatButton(gtx)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return u.layoutSaveButton(gtx)
@@ -4013,7 +4023,7 @@ func (u *windowUI) commitTextEditing() bool {
 	u.recordControllerEdit(view, view)
 	if u.autoCopyPending {
 		u.autoCopyPending = false
-		if err := u.copyPNGCurrentImage(); err != nil {
+		if err := u.copyImageToClipboard(); err != nil {
 			u.status = "텍스트를 적용했습니다. 자동 복사 실패: " + err.Error()
 			u.showToast("자동 복사 실패")
 			return true
@@ -5135,21 +5145,22 @@ func defaultSaveDir() string {
 }
 
 func (u *windowUI) copyCurrentImage() {
-	if err := u.copyPNGCurrentImage(); err != nil {
+	if err := u.copyImageToClipboard(); err != nil {
 		u.status = "복사 실패: " + err.Error()
 		u.showToastDetail("복사 실패", err.Error())
 	} else {
-		u.status = "PNG를 클립보드에 복사했습니다."
-		u.showToastDetail("PNG 복사 완료", "이미지가 클립보드에 들어갔습니다")
+		summary := copyFormatSummary(u.appConfig)
+		u.status = summary + " 이미지를 클립보드에 복사했습니다."
+		u.showToastDetail("복사 완료", summary+" 이미지가 클립보드에 들어갔습니다")
 	}
 }
 
-func (u *windowUI) copyPNGCurrentImage() error {
+func (u *windowUI) copyImageToClipboard() error {
 	u.cancelRotation()
-	if u.copyPNG != nil {
-		return u.copyPNG()
+	if u.copyImage != nil {
+		return u.copyImage()
 	}
-	return u.controller.CopyPNG()
+	return u.controller.CopyImage(clipboardOptions(u.appConfig))
 }
 
 func (u *windowUI) finishCaptureReadyWithInitialCopy(status string) {
@@ -5158,7 +5169,7 @@ func (u *windowUI) finishCaptureReadyWithInitialCopy(status string) {
 		u.filmstrip.selected = ""
 	}
 	u.autoCopyPending = true
-	if err := u.copyPNGCurrentImage(); err != nil {
+	if err := u.copyImageToClipboard(); err != nil {
 		u.status = status + " 최초 복사 실패: " + err.Error()
 		u.showToastDetail("최초 복사 실패", err.Error())
 		return
@@ -5866,7 +5877,7 @@ func (u *windowUI) commitCropPreview() {
 	status := fmt.Sprintf("%dx%d 크기로 잘랐습니다.", croppedSize.X, croppedSize.Y)
 	if u.autoCopyPending {
 		u.autoCopyPending = false
-		if err := u.copyPNGCurrentImage(); err != nil {
+		if err := u.copyImageToClipboard(); err != nil {
 			u.status = status + " 자동 복사 실패: " + err.Error()
 			u.showToast("자동 복사 실패")
 			return
@@ -6909,7 +6920,7 @@ func (u *windowUI) completeCapturedImage(w *app.Window, label string) {
 		return
 	}
 
-	copyErr := u.copyPNGCurrentImage()
+	copyErr := u.copyImageToClipboard()
 	var savePath string
 	var saveErr error
 	if u.appConfig.AutoSave {
@@ -7145,7 +7156,7 @@ func (u *windowUI) commitGesture() {
 		u.recordControllerEdit(view, view)
 		if u.autoCopyPending {
 			u.autoCopyPending = false
-			if err := u.copyPNGCurrentImage(); err != nil {
+			if err := u.copyImageToClipboard(); err != nil {
 				u.status = fmt.Sprintf("%s 주석을 추가했습니다. 자동 복사 실패: %s", u.activeToolLabel(), err.Error())
 				u.showToast("자동 복사 실패")
 			} else {

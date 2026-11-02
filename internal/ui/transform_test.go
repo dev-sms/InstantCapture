@@ -110,13 +110,13 @@ func TestRotationCancellationReplacementAndCopy(t *testing.T) {
 		case "secondary":
 			u.handleRotationPointer(layout.Context{}, pointer.Event{Kind: pointer.Press, Buttons: pointer.ButtonSecondary}, coords.Viewport{})
 		case "copy":
-			u.copyPNG = func() error {
+			u.copyImage = func() error {
 				if c.CapturedImage != src {
 					t.Fatal("copy used uncommitted preview")
 				}
 				return nil
 			}
-			if err := u.copyPNGCurrentImage(); err != nil {
+			if err := u.copyImageToClipboard(); err != nil {
 				t.Fatal(err)
 			}
 		case "replace":

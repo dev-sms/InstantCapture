@@ -46,6 +46,24 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.SaveDir != "" {
 		t.Fatalf("unexpected default save dir: %q", cfg.SaveDir)
 	}
+	if cfg.CopyFormat != CopyFormatPNG || cfg.CopyJPEGQuality != 85 || cfg.CopyScalePercent != 100 {
+		t.Fatalf("unexpected copy defaults: %q q=%d scale=%d", cfg.CopyFormat, cfg.CopyJPEGQuality, cfg.CopyScalePercent)
+	}
+}
+
+func TestNormalizeCopySettingsResetsOutOfRangeValues(t *testing.T) {
+	cfg := Config{CopyFormat: "bmp", CopyJPEGQuality: 5, CopyScalePercent: 250}
+	normalizeCopySettings(&cfg)
+	want := Default()
+	if cfg.CopyFormat != want.CopyFormat || cfg.CopyJPEGQuality != want.CopyJPEGQuality || cfg.CopyScalePercent != want.CopyScalePercent {
+		t.Fatalf("normalized copy settings = %q q=%d scale=%d", cfg.CopyFormat, cfg.CopyJPEGQuality, cfg.CopyScalePercent)
+	}
+
+	valid := Config{CopyFormat: CopyFormatJPEG, CopyJPEGQuality: MinCopyJPEGQuality, CopyScalePercent: MinCopyScalePercent}
+	normalizeCopySettings(&valid)
+	if valid.CopyFormat != CopyFormatJPEG || valid.CopyJPEGQuality != MinCopyJPEGQuality || valid.CopyScalePercent != MinCopyScalePercent {
+		t.Fatalf("valid copy settings changed: %q q=%d scale=%d", valid.CopyFormat, valid.CopyJPEGQuality, valid.CopyScalePercent)
+	}
 }
 
 func TestNormalizeSavedRegionsDropsInvalidAndDuplicateEntries(t *testing.T) {

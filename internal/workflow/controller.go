@@ -754,12 +754,12 @@ func rectToEditorRect(r image.Rectangle) editor.Rect {
 	return editor.Rect{Min: editor.Point{X: r.Min.X, Y: r.Min.Y}, Max: editor.Point{X: r.Max.X, Y: r.Max.Y}}
 }
 
-func (c *Controller) CopyPNG() error {
+func (c *Controller) CopyImage(opts exporter.ClipboardOptions) error {
 	img, err := c.RenderedImage()
 	if err != nil {
 		return err
 	}
-	return exporter.CopyPNG(img)
+	return exporter.CopyImage(img, opts)
 }
 
 func (c *Controller) SavePNG(dir string) (string, error) {

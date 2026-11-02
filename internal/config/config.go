@@ -57,11 +57,24 @@ type Config struct {
 	HighlighterAlpha    int                 `json:"highlighter_alpha"`
 	MosaicBlockSize     int                 `json:"mosaic_block_size"`
 	MosaicWidth         int                 `json:"mosaic_width"`
+	CopyFormat          string              `json:"copy_format"`
+	CopyJPEGQuality     int                 `json:"copy_jpeg_quality"`
+	CopyScalePercent    int                 `json:"copy_scale_percent"`
 	TraySettingsVersion int                 `json:"tray_settings_version"`
 }
 
+const (
+	CopyFormatPNG  = "png"
+	CopyFormatJPEG = "jpeg"
+
+	MinCopyJPEGQuality  = 30
+	MaxCopyJPEGQuality  = 100
+	MinCopyScalePercent = 10
+	MaxCopyScalePercent = 100
+)
+
 func Default() Config {
-	return Config{Hotkey: "Ctrl+Shift+C", EditAfterCapture: true, HideOnFocusLoss: false, HideOnMinimize: true, CaptureMode: "Region", AutoSave: false, SaveDir: "", StrokeColor: "Red", StrokeWidth: 3, OutputBorderEnabled: false, OutputBorderColor: "Black", OutputBorderWidth: 4, HighlighterWidth: 14, HighlighterAlpha: 180, MosaicBlockSize: 12, MosaicWidth: 24, TraySettingsVersion: 2}
+	return Config{Hotkey: "Ctrl+Shift+C", EditAfterCapture: true, HideOnFocusLoss: false, HideOnMinimize: true, CaptureMode: "Region", AutoSave: false, SaveDir: "", StrokeColor: "Red", StrokeWidth: 3, OutputBorderEnabled: false, OutputBorderColor: "Black", OutputBorderWidth: 4, HighlighterWidth: 14, HighlighterAlpha: 180, MosaicBlockSize: 12, MosaicWidth: 24, CopyFormat: CopyFormatPNG, CopyJPEGQuality: 85, CopyScalePercent: 100, TraySettingsVersion: 2}
 }
 
 func Load() (Config, error) {
@@ -120,7 +133,20 @@ func Load() (Config, error) {
 	if cfg.MosaicWidth < 8 || cfg.MosaicWidth > 80 {
 		cfg.MosaicWidth = Default().MosaicWidth
 	}
+	normalizeCopySettings(&cfg)
 	return cfg, nil
+}
+
+func normalizeCopySettings(cfg *Config) {
+	if cfg.CopyFormat != CopyFormatPNG && cfg.CopyFormat != CopyFormatJPEG {
+		cfg.CopyFormat = Default().CopyFormat
+	}
+	if cfg.CopyJPEGQuality < MinCopyJPEGQuality || cfg.CopyJPEGQuality > MaxCopyJPEGQuality {
+		cfg.CopyJPEGQuality = Default().CopyJPEGQuality
+	}
+	if cfg.CopyScalePercent < MinCopyScalePercent || cfg.CopyScalePercent > MaxCopyScalePercent {
+		cfg.CopyScalePercent = Default().CopyScalePercent
+	}
 }
 
 func Save(cfg Config) error {

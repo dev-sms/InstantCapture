@@ -705,7 +705,7 @@ func TestSavedRegionCaptureWithoutEditingCopiesNotifiesAndStaysHidden(t *testing
 				ID: "region-1", Name: "영역 1", Region: config.ScreenRegionFromRect(want),
 			}},
 		},
-		copyPNG: func() error {
+		copyImage: func() error {
 			copiedRect = controller.SelectedScreen
 			return nil
 		},
@@ -823,7 +823,7 @@ func TestCaptureWithoutEditingRestoresWhenNotificationFails(t *testing.T) {
 	u := &windowUI{
 		controller: controller,
 		appConfig:  config.Config{EditAfterCapture: false},
-		copyPNG:    func() error { return nil },
+		copyImage:  func() error { return nil },
 		notify:     func(string, string) error { return errors.New("tray unavailable") },
 		restoreWindow: func(string) error {
 			restores++
@@ -845,7 +845,7 @@ func TestCaptureWithoutEditingRestoresWhenNoOutputSucceeds(t *testing.T) {
 	u := &windowUI{
 		controller: controller,
 		appConfig:  config.Config{EditAfterCapture: false},
-		copyPNG:    func() error { return errors.New("clipboard busy") },
+		copyImage:  func() error { return errors.New("clipboard busy") },
 		notify:     func(string, string) error { return nil },
 		restoreWindow: func(string) error {
 			restores++
@@ -1497,7 +1497,7 @@ func TestCommitCropPreviewUsesPendingFirstEditAutoCopy(t *testing.T) {
 		cropStartRect:   image.Rect(0, 0, 100, 80),
 		cropPreviewRect: image.Rect(10, 5, 80, 60),
 		autoCopyPending: true,
-		copyPNG: func() error {
+		copyImage: func() error {
 			calls++
 			return nil
 		},
@@ -2001,7 +2001,7 @@ func TestErrorToastStaysLongerThanCompletion(t *testing.T) {
 
 func TestFinishCaptureReadyCopiesImmediatelyAndKeepsPendingEditCopy(t *testing.T) {
 	calls := 0
-	u := &windowUI{copyPNG: func() error {
+	u := &windowUI{copyImage: func() error {
 		calls++
 		return nil
 	}}
@@ -2020,7 +2020,7 @@ func TestFinishCaptureReadyCopiesImmediatelyAndKeepsPendingEditCopy(t *testing.T
 }
 
 func TestFinishCaptureReadyReportsInitialCopyFailureButKeepsPendingEditCopy(t *testing.T) {
-	u := &windowUI{copyPNG: func() error { return errors.New("clipboard busy") }}
+	u := &windowUI{copyImage: func() error { return errors.New("clipboard busy") }}
 
 	u.finishCaptureReadyWithInitialCopy("100x80 캡처를 편집 중입니다.")
 
