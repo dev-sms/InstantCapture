@@ -80,7 +80,7 @@ func TestCanvasMipOperationCachesPerImageAndFactor(t *testing.T) {
 	}
 	_, factor, ok := u.canvasMipOperation(img, 0.4)
 	if !ok || factor != 2 || u.canvasMip.img.Bounds().Size() != image.Pt(50, 30) {
-		t.Fatalf("factor %d ok %v size %v", factor, ok, u.canvasMip.img.Bounds().Size())
+		t.Fatalf("factor %v ok %v size %v", factor, ok, u.canvasMip.img.Bounds().Size())
 	}
 	first := u.canvasMip.img
 	u.canvasMipOperation(img, 0.45)
@@ -90,6 +90,58 @@ func TestCanvasMipOperationCachesPerImageAndFactor(t *testing.T) {
 	u.releaseTransientImageCaches()
 	if u.canvasMip.img != nil || u.canvasMip.src != nil {
 		t.Fatal("hiding must release the reduced copy and its source reference")
+	}
+}
+
+func TestCanvasUpscaleFactor(t *testing.T) {
+	small := image.Pt(649, 547)
+	for _, tc := range []struct {
+		scale float64
+		want  int
+	}{{0.8, 1}, {1, 1}, {2, 1}, {1.37, 2}, {2.5, 3}} {
+		if got := canvasUpscaleFactor(tc.scale, small); got != tc.want {
+			t.Fatalf("canvasUpscaleFactor(%v) = %d, want %d", tc.scale, got, tc.want)
+		}
+	}
+	if got := canvasUpscaleFactor(1.5, image.Pt(3840, 2160)); got != 1 {
+		t.Fatalf("oversized enlargement = %d, want fallback 1", got)
+	}
+}
+
+func TestCanvasMipOperationEnlargesFractionalZoomWithSharpBlocks(t *testing.T) {
+	u := &windowUI{}
+	img := image.NewRGBA(image.Rect(0, 0, 3, 2))
+	img.SetRGBA(1, 0, color.RGBA{R: 255, A: 255})
+	_, drawScale, ok := u.canvasMipOperation(img, 1.6)
+	if !ok || drawScale != 0.5 {
+		t.Fatalf("drawScale %v ok %v, want 0.5 true", drawScale, ok)
+	}
+	got := u.canvasMip.img
+	if got.Bounds().Size() != image.Pt(6, 4) {
+		t.Fatalf("enlarged size = %v", got.Bounds().Size())
+	}
+	for y := range 4 {
+		for x := range 6 {
+			want := color.RGBA{}
+			if x/2 == 1 && y/2 == 0 {
+				want = color.RGBA{R: 255, A: 255}
+			}
+			if c := got.RGBAAt(x, y); c != want {
+				t.Fatalf("pixel (%d,%d) = %v, want %v", x, y, c, want)
+			}
+		}
+	}
+	if _, _, ok := u.canvasMipOperation(img, 2); ok {
+		t.Fatal("integer zoom draws the source directly with nearest sampling")
+	}
+}
+
+func TestNearestUpscaleSubImage(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	src.SetRGBA(2, 2, color.RGBA{G: 255, A: 255})
+	got := nearestUpscaleRGBA(src.SubImage(image.Rect(2, 2, 4, 4)).(*image.RGBA), 3)
+	if got.Bounds().Size() != image.Pt(6, 6) || got.RGBAAt(2, 2).G != 255 || got.RGBAAt(3, 3).G != 0 {
+		t.Fatalf("sub-image enlargement wrong: size %v", got.Bounds().Size())
 	}
 }
 

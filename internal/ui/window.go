@@ -3358,14 +3358,14 @@ func (u *windowUI) layoutCanvas(gtx layout.Context, w *app.Window) layout.Dimens
 	} else {
 		imageOp = u.canvasImageOperation(img)
 	}
-	if mipOp, factor, ok := u.canvasMipOperation(img, viewport.Scale); ok {
-		mipScale := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(float32(factor), float32(factor)))).Push(gtx.Ops)
+	if mipOp, mipFactor, ok := u.canvasMipOperation(img, viewport.Scale); ok {
+		mipScale := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(mipFactor, mipFactor))).Push(gtx.Ops)
 		mipOp.Add(gtx.Ops)
 		paint.PaintOp{}.Add(gtx.Ops)
 		mipScale.Pop()
 	} else {
 		drawOp := imageOp
-		if pixelAlignedImageScale(viewport.Scale) {
+		if viewport.Scale >= 1 {
 			drawOp.Filter = paint.FilterNearest
 		}
 		drawOp.Add(gtx.Ops)

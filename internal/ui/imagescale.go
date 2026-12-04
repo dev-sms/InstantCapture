@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"math"
 	"runtime"
 	"sync"
 
@@ -15,11 +16,20 @@ import (
 // GPU then only has to shrink by less than 2x.
 const maxCanvasMipFactor = 64
 
+// Enlarging at a fractional zoom bilinearly smears every source pixel across
+// its neighbours, so small captures fitted to the canvas look blurry. Instead
+// the source is first enlarged by a whole number with nearest neighbour, and
+// the GPU only shrinks that copy by less than 2x: pixels stay sharp blocks with
+// a one-pixel soft edge. Beyond this many pixels the copy is skipped and the
+// canvas falls back to plain nearest sampling.
+const maxCanvasUpscalePixels = 8_000_000
+
 type canvasMipCache struct {
-	src    *image.RGBA
-	factor int
-	img    *image.RGBA
-	op     paint.ImageOp
+	src     *image.RGBA
+	factor  int
+	enlarge int
+	img     *image.RGBA
+	op      paint.ImageOp
 }
 
 // canvasMipFactor returns the integer reduction for drawing at scale, or 1
@@ -31,17 +41,61 @@ func canvasMipFactor(scale float64) int {
 	return min(maxCanvasMipFactor, int(1/scale))
 }
 
-func (u *windowUI) canvasMipOperation(img image.Image, scale float64) (paint.ImageOp, int, bool) {
+// canvasUpscaleFactor returns the whole-number pre-enlargement for drawing size
+// at a fractional scale above 1, or 1 when none is needed or it would be too
+// large to keep.
+func canvasUpscaleFactor(scale float64, size image.Point) int {
+	if scale <= 1 || pixelAlignedImageScale(scale) {
+		return 1
+	}
+	k := int(math.Ceil(scale))
+	if int64(size.X)*int64(size.Y)*int64(k)*int64(k) > maxCanvasUpscalePixels {
+		return 1
+	}
+	return k
+}
+
+// canvasMipOperation returns a resampled copy of img for drawing at scale and
+// the extra scale to draw it with, or ok=false when img should be drawn as is.
+func (u *windowUI) canvasMipOperation(img image.Image, scale float64) (paint.ImageOp, float32, bool) {
 	src, ok := img.(*image.RGBA)
-	factor := canvasMipFactor(scale)
-	if !ok || src == nil || factor < 2 {
+	if !ok || src == nil {
 		return paint.ImageOp{}, 1, false
 	}
-	if u.canvasMip.src != src || u.canvasMip.factor != factor {
-		reduced := boxDownsampleRGBA(src, factor)
-		u.canvasMip = canvasMipCache{src: src, factor: factor, img: reduced, op: paint.NewImageOp(reduced)}
+	if factor := canvasMipFactor(scale); factor >= 2 {
+		if u.canvasMip.src != src || u.canvasMip.factor != factor {
+			reduced := boxDownsampleRGBA(src, factor)
+			u.canvasMip = canvasMipCache{src: src, factor: factor, img: reduced, op: paint.NewImageOp(reduced)}
+		}
+		return u.canvasMip.op, float32(factor), true
 	}
-	return u.canvasMip.op, factor, true
+	if k := canvasUpscaleFactor(scale, src.Bounds().Size()); k >= 2 {
+		if u.canvasMip.src != src || u.canvasMip.enlarge != k {
+			enlarged := nearestUpscaleRGBA(src, k)
+			u.canvasMip = canvasMipCache{src: src, enlarge: k, img: enlarged, op: paint.NewImageOp(enlarged)}
+		}
+		return u.canvasMip.op, 1 / float32(k), true
+	}
+	return paint.ImageOp{}, 1, false
+}
+
+func nearestUpscaleRGBA(src *image.RGBA, k int) *image.RGBA {
+	size := src.Bounds().Size()
+	dst := image.NewRGBA(image.Rect(0, 0, size.X*k, size.Y*k))
+	for y := range size.Y {
+		in := src.Pix[y*src.Stride : y*src.Stride+size.X*4]
+		first := dst.Pix[y*k*dst.Stride : y*k*dst.Stride+dst.Stride]
+		for x := range size.X {
+			px := in[x*4 : x*4+4]
+			for i := range k {
+				copy(first[(x*k+i)*4:], px)
+			}
+		}
+		for r := 1; r < k; r++ {
+			copy(dst.Pix[(y*k+r)*dst.Stride:], first)
+		}
+	}
+	return dst
 }
 
 func (u *windowUI) clearCanvasMip() {
