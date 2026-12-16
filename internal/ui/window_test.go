@@ -3062,6 +3062,22 @@ func TestTextColorSelectionPersistsOnCommit(t *testing.T) {
 	}
 }
 
+func TestColorPickerSwatchesShrinkInsteadOfOverflowing(t *testing.T) {
+	preferred, gap := image.Pt(72, 60), 12
+	full := colorPickerGridSize(preferred, gap)
+	if got := colorPickerSwatchSize(preferred, gap, full); got != preferred {
+		t.Fatalf("swatch with exact room = %v, want preferred %v", got, preferred)
+	}
+	room := image.Pt(500, 300)
+	swatch := colorPickerSwatchSize(preferred, gap, room)
+	if grid := colorPickerGridSize(swatch, gap); grid.X > room.X || grid.Y > room.Y {
+		t.Fatalf("grid %v with swatch %v overflows room %v", grid, swatch, room)
+	}
+	if colorPickerRows()*colorPickerColumns < len(colorPickerPalette()) {
+		t.Fatal("grid has fewer cells than palette colors")
+	}
+}
+
 func TestShortcutCtrlShiftSSavesToImportedSourcePath(t *testing.T) {
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "source.png")

@@ -1329,81 +1329,107 @@ func (u *windowUI) layoutColorPickerModal(gtx layout.Context) {
 			break
 		}
 	}
-	card := image.Pt(min(size.X-48, 520), min(size.Y-48, 430))
-	if card.X < 320 {
-		card.X = 320
+	title := "선 색상 선택"
+	if u.colorPickerTarget == "border" {
+		title = "결과 외곽선 색 선택"
+	} else if u.colorPickerTarget == "text" {
+		title = "텍스트 색상 선택"
+	} else if u.colorPickerTarget == "text-background" {
+		title = "텍스트 배경색 선택"
+	} else if u.colorPickerTarget == "text-border" {
+		title = "텍스트 외곽선 색 선택"
 	}
-	if card.Y < 260 {
-		card.Y = 260
-	}
+
+	// The card is sized from its content in the same units as the content.
+	// A fixed pixel card held dp-sized swatches, so at high display scale the
+	// grid spilled out and the vertical flex clamped rows onto each other.
+	inset := gtx.Dp(unit.Dp(18))
+	gap := gtx.Dp(unit.Dp(12))
+	margin := gtx.Dp(unit.Dp(24))
+	gridGap := gtx.Dp(unit.Dp(8))
+	preferred := image.Pt(gtx.Dp(unit.Dp(48)), gtx.Dp(unit.Dp(40)))
+	maxContent := image.Pt(max(1, size.X-2*(margin+inset)), max(1, size.Y-2*(margin+inset)))
+	contentWidth := min(maxContent.X, colorPickerGridSize(preferred, gridGap).X)
+	textGTX := gtx
+	textGTX.Constraints = layout.Constraints{Min: image.Pt(contentWidth, 0), Max: image.Pt(contentWidth, maxContent.Y)}
+	headerMacro := op.Record(gtx.Ops)
+	header := layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(textGTX,
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			label := material.H6(u.theme, title)
+			label.Color = color.NRGBA{R: 226, G: 232, B: 240, A: 255}
+			return label.Layout(gtx)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return neutralButton(u.theme, &u.colorPickerCloseButton, "닫기").Layout(gtx)
+		}),
+	)
+	headerCall := headerMacro.Stop()
+	textGTX.Constraints.Min = image.Point{}
+	descriptionMacro := op.Record(gtx.Ops)
+	descriptionLabel := material.Body2(u.theme, "색을 클릭하면 바로 적용됩니다. RGB 숫자 입력 없이 선택할 수 있습니다.")
+	descriptionLabel.Color = color.NRGBA{R: 148, G: 163, B: 184, A: 255}
+	description := descriptionLabel.Layout(textGTX)
+	descriptionCall := descriptionMacro.Stop()
+
+	gridRoom := image.Pt(contentWidth, maxContent.Y-header.Size.Y-description.Size.Y-2*gap)
+	swatch := colorPickerSwatchSize(preferred, gridGap, gridRoom)
+	grid := colorPickerGridSize(swatch, gridGap)
+	content := image.Pt(max(contentWidth, grid.X), header.Size.Y+gap+description.Size.Y+gap+grid.Y)
+	card := content.Add(image.Pt(2*inset, 2*inset))
 	pos := image.Pt((size.X-card.X)/2, (size.Y-card.Y)/2)
 	defer op.Offset(pos).Push(gtx.Ops).Pop()
-	rect := image.Rectangle{Max: card}
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 31, G: 31, B: 36, A: 255}, clip.RRect{Rect: rect, SE: 20, SW: 20, NW: 20, NE: 20}.Op(gtx.Ops))
-	drawIconRect(gtx.Ops, image.Rect(1, 1, card.X-1, card.Y-1), color.NRGBA{R: 255, G: 255, B: 255, A: 28}, 1)
-	gtx.Constraints.Min = card
-	gtx.Constraints.Max = card
-	layout.UniformInset(unit.Dp(18)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		title := "선 색상 선택"
-		if u.colorPickerTarget == "border" {
-			title = "결과 외곽선 색 선택"
-		} else if u.colorPickerTarget == "text" {
-			title = "텍스트 색상 선택"
-		} else if u.colorPickerTarget == "text-background" {
-			title = "텍스트 배경색 선택"
-		} else if u.colorPickerTarget == "text-border" {
-			title = "텍스트 외곽선 색 선택"
-		}
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(12))}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						label := material.H6(u.theme, title)
-						label.Color = color.NRGBA{R: 226, G: 232, B: 240, A: 255}
-						return label.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return neutralButton(u.theme, &u.colorPickerCloseButton, "닫기").Layout(gtx)
-					}),
-				)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				label := material.Body2(u.theme, "색을 클릭하면 바로 적용됩니다. RGB 숫자 입력 없이 선택할 수 있습니다.")
-				label.Color = color.NRGBA{R: 148, G: 163, B: 184, A: 255}
-				return label.Layout(gtx)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.layoutColorPickerGrid(gtx)
-			}),
-		)
-	})
-}
+	radius := gtx.Dp(unit.Dp(20))
+	paint.FillShape(gtx.Ops, color.NRGBA{R: 31, G: 31, B: 36, A: 255}, clip.RRect{Rect: image.Rectangle{Max: card}, SE: radius, SW: radius, NW: radius, NE: radius}.Op(gtx.Ops))
+	drawRoundedOutline(gtx.Ops, image.Rect(1, 1, card.X-1, card.Y-1), radius-1, color.NRGBA{R: 255, G: 255, B: 255, A: 28})
 
-func (u *windowUI) layoutColorPickerGrid(gtx layout.Context) layout.Dimensions {
-	palette := colorPickerPalette()
-	rows := make([]layout.FlexChild, 0, 6)
-	for row := 0; row < 6; row++ {
-		row := row
-		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			children := make([]layout.FlexChild, 0, 8)
-			for col := 0; col < 8; col++ {
-				idx := row*8 + col
-				if idx >= len(palette) {
-					break
-				}
-				buttonIdx := idx
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return u.colorPickerSwatch(gtx, &u.colorPickerButtons[buttonIdx], palette[buttonIdx].rgba)
-				}))
-			}
-			return layout.Flex{Axis: layout.Horizontal, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx, children...)
-		}))
+	y := inset
+	place := func(at image.Point, call op.CallOp) {
+		defer op.Offset(at).Push(gtx.Ops).Pop()
+		call.Add(gtx.Ops)
 	}
-	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx, rows...)
+	place(image.Pt(inset, y), headerCall)
+	y += header.Size.Y + gap
+	place(image.Pt(inset, y), descriptionCall)
+	y += description.Size.Y + gap
+	gridOffset := op.Offset(image.Pt(inset+(content.X-grid.X)/2, y)).Push(gtx.Ops)
+	u.layoutColorPickerGrid(gtx, swatch, gridGap)
+	gridOffset.Pop()
 }
 
-func (u *windowUI) colorPickerSwatch(gtx layout.Context, button *widget.Clickable, rgba [4]uint8) layout.Dimensions {
-	size := image.Pt(gtx.Dp(unit.Dp(48)), gtx.Dp(unit.Dp(40)))
+func drawRoundedOutline(ops *op.Ops, rect image.Rectangle, radius int, c color.NRGBA) {
+	path := clip.RRect{Rect: rect, SE: radius, SW: radius, NW: radius, NE: radius}.Path(ops)
+	paint.FillShape(ops, c, clip.Stroke{Path: path, Width: 1}.Op())
+}
+
+const colorPickerColumns = 8
+
+func colorPickerRows() int {
+	return (len(colorPickerPalette()) + colorPickerColumns - 1) / colorPickerColumns
+}
+
+func colorPickerGridSize(swatch image.Point, gap int) image.Point {
+	rows := colorPickerRows()
+	return image.Pt(colorPickerColumns*swatch.X+(colorPickerColumns-1)*gap, rows*swatch.Y+(rows-1)*gap)
+}
+
+// colorPickerSwatchSize keeps the preferred swatch size unless the grid would
+// not fit room, then shrinks swatches rather than letting them overlap.
+func colorPickerSwatchSize(preferred image.Point, gap int, room image.Point) image.Point {
+	rows := colorPickerRows()
+	width := (room.X - (colorPickerColumns-1)*gap) / colorPickerColumns
+	height := (room.Y - (rows-1)*gap) / rows
+	return image.Pt(max(8, min(preferred.X, width)), max(8, min(preferred.Y, height)))
+}
+
+func (u *windowUI) layoutColorPickerGrid(gtx layout.Context, swatch image.Point, gap int) {
+	for i, preset := range colorPickerPalette() {
+		offset := op.Offset(image.Pt(i%colorPickerColumns*(swatch.X+gap), i/colorPickerColumns*(swatch.Y+gap))).Push(gtx.Ops)
+		u.colorPickerSwatch(gtx, &u.colorPickerButtons[i], preset.rgba, swatch)
+		offset.Pop()
+	}
+}
+
+func (u *windowUI) colorPickerSwatch(gtx layout.Context, button *widget.Clickable, rgba [4]uint8, size image.Point) layout.Dimensions {
 	gtx.Constraints.Min = size
 	gtx.Constraints.Max = size
 	return button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1414,8 +1440,9 @@ func (u *windowUI) colorPickerSwatch(gtx layout.Context, button *widget.Clickabl
 			inset = 4
 		}
 		rect := image.Rect(inset, inset, size.X-inset, size.Y-inset)
-		paint.FillShape(gtx.Ops, color.NRGBA{R: rgba[0], G: rgba[1], B: rgba[2], A: rgba[3]}, clip.RRect{Rect: rect, SE: 9, SW: 9, NW: 9, NE: 9}.Op(gtx.Ops))
-		drawIconRect(gtx.Ops, rect, color.NRGBA{R: 255, G: 255, B: 255, A: 45}, 1)
+		radius := min(9, rect.Dy()/4)
+		paint.FillShape(gtx.Ops, color.NRGBA{R: rgba[0], G: rgba[1], B: rgba[2], A: rgba[3]}, clip.RRect{Rect: rect, SE: radius, SW: radius, NW: radius, NE: radius}.Op(gtx.Ops))
+		drawRoundedOutline(gtx.Ops, rect, radius, color.NRGBA{R: 255, G: 255, B: 255, A: 45})
 		current := strokeColor(u.appConfig.StrokeColor)
 		if u.colorPickerTarget == "border" {
 			current = strokeColor(u.appConfig.OutputBorderColor)
