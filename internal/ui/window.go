@@ -242,6 +242,7 @@ type textPreviewCache struct {
 	layer      *image.RGBA
 	layerOp    paint.ImageOp
 	layerKey   editor.RenderCommand
+	layerView  textLayerView
 	layerValid bool
 }
 
@@ -337,6 +338,7 @@ type windowUI struct {
 	settingsBlockTag    inputTag
 	textMoveTag         inputTag
 	textResizeTag       inputTag
+	textCaretTag        inputTag
 
 	status                  string
 	toastTitle              string
@@ -429,6 +431,8 @@ type windowUI struct {
 	textTransformStartScale  float64
 	textTransformStartRect   editor.Rect
 	textTransformPreviewRect editor.Rect
+	textCaret                textCaretState
+	textLayout               textLayoutCache
 	canvasPointer            editor.Point
 	canvasPointerView        editor.Point
 	canvasPointerOver        bool
@@ -3315,8 +3319,8 @@ func (u *windowUI) layoutCanvas(gtx layout.Context, w *app.Window) layout.Dimens
 	u.syncCanvasPointer(viewport, sourceRect)
 
 	img := source
-	var textLayerOp paint.ImageOp
-	var textLayerRect image.Rectangle
+	var textView textLayerView
+	textBaseVisible := false
 	textLayerVisible := false
 	if u.controller.Mode == workflow.ModeEditing {
 		if u.activeTool != editor.ToolMosaic && u.mosaicHoverImage != nil {
@@ -3325,23 +3329,18 @@ func (u *windowUI) layoutCanvas(gtx layout.Context, w *app.Window) layout.Dimens
 		var rendered *image.RGBA
 		var err error
 		if u.textEditing {
-			previewStyle := textEditingPreviewStyle(u.textEditingStyle)
-			command := editor.RenderCommand{
-				Tool:      editor.ToolText,
-				Rect:      u.textEditingRect,
-				Text:      u.textEditor.Text(),
-				TextStyle: previewStyle,
-				TextRuns:  u.textEditingRuns,
-			}
+			u.fitTextEditingRect(sourceRect)
+			command := u.textEditingCommand()
+			command.TextStyle = textEditingPreviewStyle(u.textEditingStyle)
+			textView = textLayerViewFor(command.Rect, command.TextStyle.FontSize, viewport, canvasBounds)
 			var fast bool
-			fast, err = u.prepareTextPreview(command)
+			fast, err = u.prepareTextPreview(command, textView)
 			if fast && err == nil {
 				img = u.textPreview.base
-				textLayerOp = u.textPreview.layerOp
-				textLayerRect = command.Rect.Normalize().ImageRect()
-				textLayerVisible = true
+				textBaseVisible = true
+				textLayerVisible = u.textPreview.layer != nil
 			}
-			if !textLayerVisible && err == nil {
+			if !fast && err == nil {
 				rendered, err = u.controller.PreviewImageReplacingAnnotation(u.textEditingID, command)
 			}
 		} else if u.rotation.Active {
@@ -3364,7 +3363,7 @@ func (u *windowUI) layoutCanvas(gtx layout.Context, w *app.Window) layout.Dimens
 		if err != nil {
 			u.status = "렌더링 실패: " + err.Error()
 			img = u.controller.CapturedImage
-		} else if !textLayerVisible {
+		} else if !textBaseVisible {
 			img = rendered
 		}
 	}
@@ -3380,7 +3379,7 @@ func (u *windowUI) layoutCanvas(gtx layout.Context, w *app.Window) layout.Dimens
 	sourceClip := clip.Rect(sourceRect).Push(gtx.Ops)
 
 	var imageOp paint.ImageOp
-	if textLayerVisible {
+	if textBaseVisible {
 		imageOp = u.textPreview.baseOp
 	} else {
 		imageOp = u.canvasImageOperation(img)
@@ -3399,12 +3398,24 @@ func (u *windowUI) layoutCanvas(gtx layout.Context, w *app.Window) layout.Dimens
 		paint.PaintOp{}.Add(gtx.Ops)
 	}
 	if textLayerVisible {
-		layerOffset := op.Offset(textLayerRect.Min).Push(gtx.Ops)
-		layerClip := clip.Rect{Max: textLayerRect.Size()}.Push(gtx.Ops)
-		textLayerOp.Add(gtx.Ops)
+		// A screen layer is rasterized in canvas pixels; undoing the viewport
+		// scale lands it on screen 1:1 instead of resampling it.
+		unscale := 1 / scale
+		layerMin := textView.Bounds.Min.Sub(viewport.View.Min)
+		if textView.Source {
+			unscale = 1
+			layerMin = textView.Bounds.Min
+		}
+		layerUnscale := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(unscale, unscale))).Push(gtx.Ops)
+		layerOffset := op.Offset(layerMin).Push(gtx.Ops)
+		layerClip := clip.Rect{Max: textView.Bounds.Size()}.Push(gtx.Ops)
+		layerOp := u.textPreview.layerOp
+		layerOp.Filter = paint.FilterNearest
+		layerOp.Add(gtx.Ops)
 		paint.PaintOp{}.Add(gtx.Ops)
 		layerClip.Pop()
 		layerOffset.Pop()
+		layerUnscale.Pop()
 	}
 	u.drawCropFrame(gtx.Ops, sourceRect, viewport.Scale)
 	u.drawGesturePreview(gtx.Ops, viewport.Scale)
@@ -3438,6 +3449,8 @@ func (u *windowUI) layoutTextEditor(gtx layout.Context, viewport coords.Viewport
 	if viewRect.Empty() {
 		return
 	}
+	u.handleTextCaretPointer(gtx, viewport, viewRect)
+	textLayout, layoutErr := u.textEditingLayout()
 	defer op.Offset(viewRect.Min).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(viewRect.Size())
 	drawIconRect(gtx.Ops, image.Rectangle{Max: viewRect.Size()}.Inset(1), color.NRGBA{R: 56, G: 189, B: 248, A: 255}, 1)
@@ -3461,32 +3474,32 @@ func (u *windowUI) layoutTextEditor(gtx layout.Context, viewport coords.Viewport
 	style.Font.Typeface = font.Typeface(string(editor.EffectiveRichTextFontFamily(u.textEditingStyle, u.textEditingRuns)) + ", Malgun Gothic, sans-serif")
 	style.Color = color.NRGBA{}
 	style.HintColor = color.NRGBA{R: 100, G: 116, B: 139, A: 230}
-	style.SelectionColor = color.NRGBA{R: 10, G: 132, B: 255, A: 105}
+	// The editor only takes input; selection and caret are drawn from the
+	// render layout below so they line up with the visible text.
+	style.SelectionColor = color.NRGBA{}
 	pxPerSp := gtx.Metric.PxPerSp
 	if pxPerSp <= 0 {
 		pxPerSp = 1
 	}
 	textSize := float32(u.textEditingStyle.FontSize * viewport.Scale / float64(pxPerSp))
+	lineHeight := textSize * float32(editor.EffectiveTextLineHeight(u.textEditingStyle))
+	if layoutErr == nil {
+		lineHeight = float32(textLayout.LineHeight * viewport.Scale / float64(pxPerSp))
+	}
 	style.TextSize = unit.Sp(maxFloat32(textSize, 1))
-	style.LineHeight = unit.Sp(maxFloat32(textSize*float32(editor.EffectiveTextLineHeight(u.textEditingStyle)), 1))
+	style.LineHeight = unit.Sp(maxFloat32(lineHeight, 1))
 	style.LineHeightScale = 1
 	pass := pointer.PassOp{}.Push(innerGTX.Ops)
 	style.Layout(innerGTX)
 	pass.Pop()
-	if innerGTX.Focused(&u.textEditor) {
-		start, end := u.textEditor.Selection()
-		if start == end {
-			caret := u.textEditor.CaretCoords()
-			x := int(math.Round(float64(caret.X)))
-			baseline := int(math.Round(float64(caret.Y)))
-			height := max(1, int(math.Round(float64(textSize))))
-			caretRect := image.Rect(x, baseline-height, x+max(1, gtx.Dp(unit.Dp(1))), baseline+max(1, height/5)).Intersect(image.Rectangle{Max: innerSize})
-			if !caretRect.Empty() {
-				paint.FillShape(gtx.Ops, color.NRGBA{R: 14, G: 165, B: 233, A: 255}, clip.Rect(caretRect).Op())
-			}
-		}
-	}
 	innerOffset.Pop()
+	caretArea := clip.Rect{Max: viewRect.Size()}.Push(gtx.Ops)
+	pointer.CursorText.Add(gtx.Ops)
+	event.Op(gtx.Ops, &u.textCaretTag)
+	caretArea.Pop()
+	if layoutErr == nil && gtx.Focused(&u.textEditor) {
+		u.drawTextSelectionAndCaret(gtx, textLayout, viewport, viewRect)
+	}
 	u.layoutTextTransformHandles(gtx, viewRect, viewport)
 }
 
@@ -3638,7 +3651,13 @@ func (u *windowUI) handleTextTransformTag(gtx layout.Context, viewport coords.Vi
 				continue
 			}
 			delta := textTransformSourceDelta(u.textTransformStart, pe.Position, u.textTransformStartScale)
-			u.textTransformPreviewRect = transformTextRect(u.textTransformStartRect, delta, mode, viewport.Source)
+			preview := transformTextRect(u.textTransformStartRect, delta, mode, viewport.Source)
+			if mode == textTransformResize {
+				command := u.textEditingCommand()
+				command.Rect = preview
+				preview = fitTextRect(command, viewport.Source)
+			}
+			u.textTransformPreviewRect = preview
 			if pe.Kind == pointer.Release {
 				if u.textEditingRect != u.textTransformPreviewRect {
 					u.pushTextEditUndo(u.captureTextEditSnapshot())
@@ -3704,6 +3723,7 @@ func maxFloat32(a, b float32) float32 {
 }
 
 func (u *windowUI) handleTextEditingKeys(gtx layout.Context) {
+	u.handleTextCaretKeys(gtx)
 	u.handleRichTextShortcuts(gtx)
 	u.handleTextSizeAdjustments(gtx)
 	u.syncTextEditorEvents(gtx)
@@ -3847,6 +3867,9 @@ func (u *windowUI) syncTextEditorEvents(gtx layout.Context) {
 			changed = true
 		}
 	}
+	if caret, _ := u.textEditor.Selection(); changed || caret != before.SelectionStart {
+		u.textCaret.place(caret, false)
+	}
 	if !changed || before.Text == u.textEditor.Text() {
 		return
 	}
@@ -3966,6 +3989,8 @@ func (u *windowUI) beginTextEditing(annotation editor.Annotation) {
 	u.textEditRedo = nil
 	u.textEditCoalescing = false
 	u.textSizeWheel = 0
+	u.textCaret = textCaretState{}
+	u.textLayout = textLayoutCache{}
 	u.textEditorNeedsFocus = true
 	u.textFontDropdownOpen = false
 	u.dragging = false
@@ -4082,6 +4107,8 @@ func (u *windowUI) resetTextEditing() {
 	u.textEditRedo = nil
 	u.textEditCoalescing = false
 	u.textSizeWheel = 0
+	u.textCaret = textCaretState{}
+	u.textLayout = textLayoutCache{}
 	u.textEditor = widget.Editor{MaxLen: 4000, WrapPolicy: text.WrapGraphemes}
 	u.configureTextSizeEditor()
 	u.textEditorNeedsFocus = false
@@ -4094,7 +4121,7 @@ func (u *windowUI) resetTextPreview() {
 	u.textPreview = textPreviewCache{}
 }
 
-func (u *windowUI) prepareTextPreview(command editor.RenderCommand) (bool, error) {
+func (u *windowUI) prepareTextPreview(command editor.RenderCommand, view textLayerView) (bool, error) {
 	if u.cropDragging || !u.textPreviewFastPathEligible() {
 		return false, nil
 	}
@@ -4112,13 +4139,18 @@ func (u *windowUI) prepareTextPreview(command editor.RenderCommand) (bool, error
 		u.textPreview.base = base
 		u.textPreview.baseOp = u.canvasImageOperation(base)
 	}
-	if !u.textPreview.layerValid || !sameTextPreviewCommand(u.textPreview.layerKey, command) {
-		layer, err := exporter.RenderTextLayer(command)
-		if err != nil {
-			return true, err
+	if !u.textPreview.layerValid || u.textPreview.layerView != view || !sameTextPreviewCommand(u.textPreview.layerKey, command) {
+		u.textPreview.layer = nil
+		u.textPreview.layerOp = paint.ImageOp{}
+		if !view.Bounds.Empty() {
+			layer, err := exporter.RenderTextLayerTransformed(command, view.Transform, view.Bounds.Size())
+			if err != nil {
+				return true, err
+			}
+			u.textPreview.layer = layer
+			u.textPreview.layerOp = paint.NewImageOp(layer)
 		}
-		u.textPreview.layer = layer
-		u.textPreview.layerOp = paint.NewImageOp(layer)
+		u.textPreview.layerView = view
 		u.textPreview.layerKey = command
 		u.textPreview.layerKey.TextRuns = append([]editor.TextRun(nil), command.TextRuns...)
 		u.textPreview.layerValid = true

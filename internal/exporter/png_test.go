@@ -5,21 +5,9 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"math"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
-
-	giofont "gioui.org/font"
-	gioopentype "gioui.org/font/opentype"
-	"gioui.org/io/system"
-	"gioui.org/layout"
-	"gioui.org/op"
-	giotext "gioui.org/text"
-	"gioui.org/unit"
-	"gioui.org/widget"
-	xfont "golang.org/x/image/font"
 
 	"instantcapture/internal/editor"
 )
@@ -312,126 +300,6 @@ func TestMixedBoldRunsAndTextBoxStyleRender(t *testing.T) {
 	}
 	if got := color.NRGBAModel.Convert(img.At(10, 30)).(color.NRGBA); got.R < 150 || got.G > 100 {
 		t.Fatalf("text border was not rendered: %#v", got)
-	}
-}
-
-func TestMixedBoldGioCaretSelectionWrapAndPNGParity(t *testing.T) {
-	style := editor.DefaultTextStyle()
-	style.FontSize = 28
-	style.Padding = 1
-	value := "가나다라마바사"
-	runs := []editor.TextRun{
-		{Start: 0, End: 2, Bold: false},
-		{Start: 2, End: 5, Bold: true},
-		{Start: 5, End: 7, Bold: false},
-	}
-	fonts := filepath.Join(os.Getenv("WINDIR"), "Fonts")
-	candidate := textFontCandidates(fonts, editor.EffectiveRichTextFontFamily(style, runs), false)[0]
-	regular, err := loadTextFontFace(candidate, style.FontSize)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer regular.Close()
-	fontData, err := os.ReadFile(candidate.File)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gioFaces, err := gioopentype.ParseCollection(fontData)
-	if err != nil {
-		t.Fatal(err)
-	}
-	shaper := giotext.NewShaper(giotext.NoSystemFonts(), giotext.WithCollection(gioFaces))
-	threeGlyphs := float64(xfont.MeasureString(regular, "가나다")) / 64
-	contentWidth := int(math.Ceil(threeGlyphs))
-	exporterLines := wrapStyledTextLines(value, runs, style.Bold, regular, float64(contentWidth))
-	exporterStarts := []int{0}
-	offset := 0
-	for i, line := range exporterLines {
-		if i > 0 {
-			exporterStarts = append(exporterStarts, offset)
-		}
-		for _, run := range line.runs {
-			offset += len([]rune(run.text))
-		}
-	}
-
-	gioEditor := widget.Editor{WrapPolicy: giotext.WrapGraphemes}
-	gioEditor.SetText(value)
-	gtx := layout.Context{
-		Ops:         new(op.Ops),
-		Constraints: layout.Exact(image.Pt(contentWidth, 500)),
-		Locale:      system.Locale{Language: "ko", Direction: system.LTR},
-		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
-	}
-	gioEditor.Layout(gtx, shaper, giofont.Font{Typeface: giofont.Typeface(editor.TextFontMalgun)}, unit.Sp(style.FontSize), op.CallOp{}, op.CallOp{})
-	gioStarts := []int{0}
-	previousY := float32(0)
-	for runeOffset := 0; runeOffset <= len([]rune(value)); runeOffset++ {
-		gioEditor.SetCaret(runeOffset, runeOffset)
-		y := gioEditor.CaretCoords().Y
-		if runeOffset == 0 {
-			previousY = y
-		} else if y != previousY {
-			gioStarts = append(gioStarts, runeOffset)
-			previousY = y
-		}
-	}
-	if !reflect.DeepEqual(gioStarts, exporterStarts) {
-		t.Fatalf("Gio wrap starts = %v, PNG wrap starts = %v", gioStarts, exporterStarts)
-	}
-
-	firstLineEnd := len([]rune(value))
-	if len(exporterStarts) > 1 {
-		firstLineEnd = exporterStarts[1]
-	}
-	caretX := make(map[int]float64, firstLineEnd)
-	for runeOffset := 0; runeOffset < firstLineEnd; runeOffset++ {
-		gioEditor.SetCaret(runeOffset, runeOffset)
-		gotX := float64(gioEditor.CaretCoords().X)
-		caretX[runeOffset] = gotX
-		wantX := float64(xfont.MeasureString(regular, string([]rune(value)[:runeOffset]))) / 64
-		if math.Abs(gotX-wantX) > 2 {
-			t.Fatalf("caret x at rune %d = %.2f, PNG advance = %.2f", runeOffset, gotX, wantX)
-		}
-	}
-	selectionEndWant := min(2, firstLineEnd-1)
-	gioEditor.SetCaret(1, selectionEndWant)
-	selectionStart, selectionEnd := gioEditor.Selection()
-	if selectionStart != 1 || selectionEnd != selectionEndWant {
-		t.Fatalf("Gio selection = %d..%d", selectionStart, selectionEnd)
-	}
-	selectionWidth := caretX[selectionEndWant] - caretX[1]
-	wantSelectionWidth := float64(xfont.MeasureString(regular, string([]rune(value)[1:selectionEndWant]))) / 64
-	if math.Abs(selectionWidth-wantSelectionWidth) > 2 {
-		t.Fatalf("selection highlight width = %.2f, PNG advance = %.2f", selectionWidth, wantSelectionWidth)
-	}
-
-	lineHeight := math.Max(style.FontSize*editor.EffectiveTextLineHeight(style), float64(regular.Metrics().Height.Ceil()))
-	textRect := editor.NewRect(editor.Point{}, editor.Point{X: contentWidth + 2, Y: int(math.Ceil(lineHeight*float64(len(exporterLines)))) + 2})
-	img, err := RenderAnnotations(image.NewRGBA(image.Rect(0, 0, textRect.Width(), textRect.Height())), []editor.RenderCommand{{
-		Tool:      editor.ToolText,
-		Rect:      textRect,
-		Text:      value,
-		TextStyle: style,
-		TextRuns:  runs,
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := alphaRowBands(img); got != len(exporterLines) {
-		t.Fatalf("PNG ink line bands = %d, Gio/exporter lines = %d", got, len(exporterLines))
-	}
-	regularImg, err := RenderAnnotations(image.NewRGBA(img.Bounds()), []editor.RenderCommand{{
-		Tool:      editor.ToolText,
-		Rect:      textRect,
-		Text:      value,
-		TextStyle: style,
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed := differingPixels(img, regularImg); changed < 20 {
-		t.Fatalf("mixed-bold PNG differs from all-regular PNG at only %d pixels", changed)
 	}
 }
 

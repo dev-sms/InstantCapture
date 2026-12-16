@@ -50,13 +50,7 @@ func RenderTextLayer(command editor.RenderCommand) (*image.RGBA, error) {
 	if r.Empty() {
 		return nil, fmt.Errorf("text rectangle is empty")
 	}
-	layer := image.NewRGBA(image.Rectangle{Max: r.Size()})
-	ctx := gg.NewContextForRGBA(layer)
-	ctx.Translate(float64(-r.Min.X), float64(-r.Min.Y))
-	if err := drawTextCommand(ctx, command); err != nil {
-		return nil, err
-	}
-	return layer, nil
+	return RenderTextLayerTransformed(command, TextTransform{Scale: 1, OffsetX: float64(-r.Min.X), OffsetY: float64(-r.Min.Y)}, r.Size())
 }
 
 func RenderAnnotationsCropped(base image.Image, commands []editor.RenderCommand, crop image.Rectangle) (*image.RGBA, error) {
@@ -92,7 +86,7 @@ func RenderAnnotationsCroppedWithBorder(base image.Image, commands []editor.Rend
 			continue
 		}
 		if command.Tool == editor.ToolText {
-			if err := drawTextCommand(ctx, command); err != nil {
+			if err := drawTextCommand(ctx, canvas, command, TextTransform{Scale: 1, OffsetX: float64(-bounds.Min.X), OffsetY: float64(-bounds.Min.Y)}); err != nil {
 				return nil, err
 			}
 			continue
@@ -514,183 +508,8 @@ func drawTriangle(ctx *gg.Context, rect editor.Rect) {
 	ctx.Stroke()
 }
 
-func drawTextCommand(ctx *gg.Context, command editor.RenderCommand) error {
-	fontStyle := command.TextStyle
-	fontStyle.FontFamily = editor.EffectiveRichTextFontFamily(command.TextStyle, command.TextRuns)
-	regular, err := textFontFaceForWeight(fontStyle, command.Text, false)
-	if err != nil {
-		return err
-	}
-	defer regular.Close()
-	bold := regular
-	if editor.TextRunsUseBold(command.TextStyle.Bold, command.TextRuns) {
-		bold, err = textFontFaceForWeight(fontStyle, command.Text, true)
-		if err != nil {
-			return err
-		}
-		defer bold.Close()
-	}
-	for _, r := range command.Text {
-		if isHangulRune(r) {
-			if _, ok := regular.GlyphAdvance(r); !ok {
-				return fmt.Errorf("text font does not support Korean glyph %q", r)
-			}
-		}
-	}
-
-	r := command.Rect.Normalize()
-	style := command.TextStyle
-	if style.BackgroundEnabled {
-		setContextRGBA(ctx, style.BackgroundRGBA)
-		ctx.DrawRoundedRectangle(float64(r.Min.X), float64(r.Min.Y), float64(r.Width()), float64(r.Height()), math.Min(style.CornerRadius, float64(min(r.Width(), r.Height()))/2))
-		ctx.Fill()
-	}
-	if style.BorderEnabled && style.BorderWidth > 0 {
-		setContextRGBA(ctx, style.BorderRGBA)
-		inset := style.BorderWidth / 2
-		ctx.SetLineWidth(style.BorderWidth)
-		ctx.DrawRoundedRectangle(float64(r.Min.X)+inset, float64(r.Min.Y)+inset, math.Max(0, float64(r.Width())-style.BorderWidth), math.Max(0, float64(r.Height())-style.BorderWidth), math.Max(0, math.Min(style.CornerRadius-inset, float64(min(r.Width(), r.Height()))/2)))
-		ctx.Stroke()
-	}
-	padding := editor.EffectiveTextPadding(style)
-	content := image.Rect(
-		r.Min.X+int(math.Round(padding)),
-		r.Min.Y+int(math.Round(padding)),
-		r.Max.X-int(math.Round(padding)),
-		r.Max.Y-int(math.Round(padding)),
-	)
-	if content.Empty() {
-		return nil
-	}
-	c := command.TextStyle.ColorRGBA
-	ctx.SetRGBA255(int(c[0]), int(c[1]), int(c[2]), int(c[3]))
-	regularMetrics := regular.Metrics()
-	boldMetrics := bold.Metrics()
-	ascent := float64(max(regularMetrics.Ascent.Ceil(), boldMetrics.Ascent.Ceil()))
-	descent := float64(max(regularMetrics.Descent.Ceil(), boldMetrics.Descent.Ceil()))
-	lineHeight := math.Max(command.TextStyle.FontSize*editor.EffectiveTextLineHeight(style), ascent+descent)
-	y := float64(content.Min.Y) + ascent
-	lines := wrapStyledTextLines(command.Text, command.TextRuns, command.TextStyle.Bold, regular, max(1, float64(content.Dx())))
-	ctx.Push()
-	ctx.DrawRectangle(float64(content.Min.X), float64(content.Min.Y), float64(content.Dx()), float64(content.Dy()))
-	ctx.Clip()
-	defer ctx.Pop()
-	for _, line := range lines {
-		if y+descent > float64(content.Max.Y) {
-			break
-		}
-		x := float64(content.Min.X)
-		switch command.TextStyle.Alignment {
-		case editor.TextAlignCenter:
-			x += (float64(content.Dx()) - line.width) / 2
-		case editor.TextAlignRight:
-			x += float64(content.Dx()) - line.width
-		}
-		for _, run := range line.runs {
-			face := regular
-			if run.bold {
-				face = bold
-			}
-			ctx.SetFontFace(face)
-			ctx.DrawString(run.text, x, y)
-			x += float64(font.MeasureString(regular, run.text)) / 64
-		}
-		y += lineHeight
-	}
-	return nil
-}
-
 func setContextRGBA(ctx *gg.Context, rgba [4]uint8) {
 	ctx.SetRGBA255(int(rgba[0]), int(rgba[1]), int(rgba[2]), int(rgba[3]))
-}
-
-type styledTextToken struct {
-	text    string
-	bold    bool
-	newline bool
-}
-
-type styledTextRun struct {
-	text string
-	bold bool
-}
-
-type styledTextLine struct {
-	runs  []styledTextRun
-	width float64
-}
-
-func wrapStyledTextLines(value string, runs []editor.TextRun, baseBold bool, regular font.Face, maxWidth float64) []styledTextLine {
-	tokens := styledTextTokens(value, runs, baseBold)
-	lines := make([]styledTextLine, 0, strings.Count(value, "\n")+1)
-	current := make([]styledTextToken, 0, len(tokens))
-	appendLine := func(tokens []styledTextToken) {
-		lines = append(lines, styledTextLine{runs: mergeStyledTextTokens(tokens), width: measureStyledTextTokens(tokens, regular)})
-	}
-	for _, token := range tokens {
-		if token.newline {
-			appendLine(current)
-			current = current[:0]
-			continue
-		}
-		candidate := append(current, token)
-		if len(current) > 0 && measureStyledTextTokens(candidate, regular) > maxWidth {
-			appendLine(current)
-			current = append(current[:0], token)
-		} else {
-			current = candidate
-		}
-	}
-	appendLine(current)
-	return lines
-}
-
-func styledTextTokens(value string, runs []editor.TextRun, baseBold bool) []styledTextToken {
-	tokens := make([]styledTextToken, 0, len([]rune(value)))
-	runeOffset := 0
-	for _, grapheme := range textGraphemes(value) {
-		count := len([]rune(grapheme))
-		tokens = append(tokens, styledTextToken{
-			text:    grapheme,
-			bold:    textBoldAt(runs, baseBold, runeOffset),
-			newline: grapheme == "\n",
-		})
-		runeOffset += count
-	}
-	return tokens
-}
-
-func textBoldAt(runs []editor.TextRun, base bool, runeOffset int) bool {
-	for _, run := range runs {
-		if runeOffset >= run.Start && runeOffset < run.End {
-			return run.Bold
-		}
-	}
-	return base
-}
-
-func measureStyledTextTokens(tokens []styledTextToken, regular font.Face) float64 {
-	width := 0.0
-	for _, run := range mergeStyledTextTokens(tokens) {
-		advance := font.MeasureString(regular, run.text)
-		width += float64(advance) / 64
-	}
-	return width
-}
-
-func mergeStyledTextTokens(tokens []styledTextToken) []styledTextRun {
-	runs := make([]styledTextRun, 0, len(tokens))
-	for _, token := range tokens {
-		if token.newline {
-			continue
-		}
-		if len(runs) > 0 && runs[len(runs)-1].bold == token.bold {
-			runs[len(runs)-1].text += token.text
-			continue
-		}
-		runs = append(runs, styledTextRun{text: token.text, bold: token.bold})
-	}
-	return runs
 }
 
 func textGraphemes(value string) []string {

@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -2436,13 +2437,18 @@ func TestTextPreviewFastPathReusesBaseAndUnchangedLayer(t *testing.T) {
 		Text:      "first",
 		TextStyle: textEditingPreviewStyle(u.textEditingStyle),
 	}
+	canvas := image.Rect(0, 0, 640, 360)
+	viewport := coords.Viewport{Source: controller.CapturedImage.Bounds(), View: image.Rect(0, 0, 320, 180), Scale: 1}
+	view := func() textLayerView {
+		return textLayerViewFor(command.Rect, command.TextStyle.FontSize, viewport, canvas)
+	}
 
-	fast, err := u.prepareTextPreview(command)
+	fast, err := u.prepareTextPreview(command, view())
 	if err != nil || !fast {
 		t.Fatalf("first preview = fast %v, err %v", fast, err)
 	}
 	base, layer := u.textPreview.base, u.textPreview.layer
-	fast, err = u.prepareTextPreview(command)
+	fast, err = u.prepareTextPreview(command, view())
 	if err != nil || !fast {
 		t.Fatalf("unchanged preview = fast %v, err %v", fast, err)
 	}
@@ -2451,7 +2457,7 @@ func TestTextPreviewFastPathReusesBaseAndUnchangedLayer(t *testing.T) {
 	}
 
 	command.Text = "second"
-	fast, err = u.prepareTextPreview(command)
+	fast, err = u.prepareTextPreview(command, view())
 	if err != nil || !fast {
 		t.Fatalf("changed preview = fast %v, err %v", fast, err)
 	}
@@ -2463,7 +2469,7 @@ func TestTextPreviewFastPathReusesBaseAndUnchangedLayer(t *testing.T) {
 	}
 	changedLayer := u.textPreview.layer
 	command.TextRuns = []editor.TextRun{{Start: 0, End: 3, Bold: true}}
-	if fast, err = u.prepareTextPreview(command); err != nil || !fast {
+	if fast, err = u.prepareTextPreview(command, view()); err != nil || !fast {
 		t.Fatalf("run change preview = fast %v, err %v", fast, err)
 	}
 	if u.textPreview.base != base || u.textPreview.layer == changedLayer {
@@ -2472,7 +2478,7 @@ func TestTextPreviewFastPathReusesBaseAndUnchangedLayer(t *testing.T) {
 	changedLayer = u.textPreview.layer
 	command.TextStyle.BackgroundEnabled = true
 	command.TextStyle.BackgroundRGBA = [4]uint8{37, 99, 235, 128}
-	if fast, err = u.prepareTextPreview(command); err != nil || !fast {
+	if fast, err = u.prepareTextPreview(command, view()); err != nil || !fast {
 		t.Fatalf("style change preview = fast %v, err %v", fast, err)
 	}
 	if u.textPreview.base != base || u.textPreview.layer == changedLayer {
@@ -2480,20 +2486,33 @@ func TestTextPreviewFastPathReusesBaseAndUnchangedLayer(t *testing.T) {
 	}
 	changedLayer = u.textPreview.layer
 	command.Rect = editor.NewRect(editor.Point{X: 30, Y: 35}, editor.Point{X: 230, Y: 110})
-	if fast, err = u.prepareTextPreview(command); err != nil || !fast {
+	if fast, err = u.prepareTextPreview(command, view()); err != nil || !fast {
 		t.Fatalf("rect change preview = fast %v, err %v", fast, err)
 	}
 	if u.textPreview.base != base || u.textPreview.layer == changedLayer {
 		t.Fatal("rect change should rerender only the text layer")
 	}
-	stableLayer := u.textPreview.layer
-	u.canvasZoom = 1.75
-	u.canvasPan = image.Pt(13, -7)
-	if fast, err = u.prepareTextPreview(command); err != nil || !fast {
+	changedLayer = u.textPreview.layer
+	viewport = coords.Viewport{Source: viewport.Source, View: image.Rect(13, -7, 573, 308), Scale: 1.75}
+	if fast, err = u.prepareTextPreview(command, view()); err != nil || !fast {
 		t.Fatalf("view change preview = fast %v, err %v", fast, err)
 	}
-	if u.textPreview.base != base || u.textPreview.layer != stableLayer {
-		t.Fatal("zoom or pan invalidated source-space preview rasters")
+	if u.textPreview.base != base {
+		t.Fatal("zoom or pan rerendered the full base image")
+	}
+	if u.textPreview.layer == changedLayer {
+		t.Fatal("zoom did not rerasterize the screen-resolution text layer")
+	}
+	rect := command.Rect.Normalize().ImageRect()
+	if got, want := u.textPreview.layer.Bounds().Size(), image.Pt(int(math.Ceil(float64(rect.Max.X)*1.75))-int(math.Floor(float64(rect.Min.X)*1.75)), int(math.Ceil(float64(rect.Max.Y)*1.75))-int(math.Floor(float64(rect.Min.Y)*1.75))); got != want {
+		t.Fatalf("zoomed layer size = %v, want the box in canvas pixels %v", got, want)
+	}
+	viewport.View = image.Rect(-2000, -2000, -1440, -1685)
+	if fast, err = u.prepareTextPreview(command, view()); err != nil || !fast {
+		t.Fatalf("offscreen preview = fast %v, err %v", fast, err)
+	}
+	if u.textPreview.layer != nil {
+		t.Fatal("a text box outside the canvas still rasterized a layer")
 	}
 	u.resetTextPreview()
 	if u.textPreview.base != nil || u.textPreview.layer != nil || u.textPreview.layerValid {
@@ -2536,7 +2555,7 @@ func TestTextPreviewFastPathYieldsToCropMagnifierComposition(t *testing.T) {
 		Rect:      editor.NewRect(editor.Point{}, editor.Point{X: 100, Y: 60}),
 		Text:      "crop",
 		TextStyle: editor.DefaultTextStyle(),
-	})
+	}, textLayerView{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2975,7 +2994,10 @@ func TestTextTransformHandlesCompleteGesturesAtZoomedViewport(t *testing.T) {
 			controller.CropRect = sourceBounds
 			controller.Editor.State = editor.StateEditing
 			u := &windowUI{controller: controller, activeTool: editor.ToolText}
-			u.beginTextEditing(editor.Annotation{Tool: editor.ToolText, Rect: original, Text: "handle", TextStyle: editor.DefaultTextStyle()})
+			// Small enough that fitting the text never overrides the dragged size.
+			style := editor.DefaultTextStyle()
+			style.FontSize = 12
+			u.beginTextEditing(editor.Annotation{Tool: editor.ToolText, Rect: original, Text: "handle", TextStyle: style})
 			router := new(input.Router)
 			gtx := layout.Context{
 				Ops:         new(op.Ops),
