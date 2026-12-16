@@ -186,12 +186,17 @@ func boxDownsamplePix(pix []byte, stride int, size image.Point, factor int, prem
 	return dst
 }
 
-// resizeHighQuality fits src inside bounds without enlarging it. Unlike
-// ApproxBiLinear, the Catmull-Rom kernel widens with the reduction so every
-// source pixel contributes. A box pre-pass handles the whole-number part of the
-// reduction, leaving the kernel less than 2x to cover, which keeps it fast.
+// resizeHighQuality fits src inside bounds. Unlike ApproxBiLinear, the
+// Catmull-Rom kernel widens with the reduction so every source pixel
+// contributes. A box pre-pass handles the whole-number part of the reduction,
+// leaving the kernel less than 2x to cover, which keeps it fast. Sources
+// smaller than bounds are enlarged like the canvas does, so the result is
+// drawn 1:1 instead of being smeared by the GPU's bilinear enlargement.
 func resizeHighQuality(src image.Image, bounds image.Point) *image.RGBA {
 	size := fittedThumbnailSize(src.Bounds().Size(), bounds)
+	if size.X > src.Bounds().Dx() || size.Y > src.Bounds().Dy() {
+		return enlargeSharp(src, size)
+	}
 	if factor := min(src.Bounds().Dx()/size.X, src.Bounds().Dy()/size.Y); factor >= 2 {
 		switch typed := src.(type) {
 		case *image.RGBA:
@@ -202,5 +207,31 @@ func resizeHighQuality(src image.Image, bounds image.Point) *image.RGBA {
 	}
 	dst := image.NewRGBA(image.Rectangle{Max: size})
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), xdraw.Src, nil)
+	return dst
+}
+
+// enlargeSharp copies each source pixel into a whole-number block, then shrinks
+// that copy by less than 2x to size, so pixels stay sharp blocks with a soft
+// one-pixel edge. Bilinear avoids the halo Catmull-Rom rings around hard block
+// edges.
+func enlargeSharp(src image.Image, size image.Point) *image.RGBA {
+	srcSize := src.Bounds().Size()
+	scale := math.Min(float64(size.X)/float64(srcSize.X), float64(size.Y)/float64(srcSize.Y))
+	k := int(math.Ceil(scale))
+	dst := image.NewRGBA(image.Rectangle{Max: size})
+	if int64(srcSize.X)*int64(srcSize.Y)*int64(k)*int64(k) > maxCanvasUpscalePixels {
+		xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), xdraw.Src, nil)
+		return dst
+	}
+	rgba, ok := src.(*image.RGBA)
+	if !ok {
+		rgba = image.NewRGBA(image.Rectangle{Max: srcSize})
+		xdraw.Draw(rgba, rgba.Bounds(), src, src.Bounds().Min, xdraw.Src)
+	}
+	enlarged := nearestUpscaleRGBA(rgba, k)
+	if enlarged.Bounds().Size() == size {
+		return enlarged
+	}
+	xdraw.BiLinear.Scale(dst, dst.Bounds(), enlarged, enlarged.Bounds(), xdraw.Src, nil)
 	return dst
 }

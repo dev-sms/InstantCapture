@@ -588,9 +588,6 @@ func fittedThumbnailSize(source, bounds image.Point) image.Point {
 		return image.Pt(1, 1)
 	}
 	scale := math.Min(float64(bounds.X)/float64(source.X), float64(bounds.Y)/float64(source.Y))
-	if scale > 1 {
-		scale = 1
-	}
 	return image.Pt(max(1, int(math.Round(float64(source.X)*scale))), max(1, int(math.Round(float64(source.Y)*scale))))
 }
 

@@ -59,7 +59,7 @@ const windowTitle = "InstantCapture"
 
 const (
 	minCanvasZoom             = 0.005
-	maxCanvasZoom             = 8.0
+	maxCanvasZoom             = 64.0
 	canvasFitMargin           = 40
 	cropHandleScreenTolerance = 4
 	maxHotkeyCaptureKeys      = 3
@@ -5692,18 +5692,21 @@ func canvasViewToSourcePoint(viewPoint editor.Point, viewport coords.Viewport) (
 	return editor.Point{X: source.X, Y: source.Y}, false
 }
 
-func (u *windowUI) hitCropHandle(point editor.Point, bounds image.Rectangle, scale float64) cropHandle {
-	if u.controller.Mode != workflow.ModeEditing || scale <= 0 || bounds.Empty() {
+// hitCropHandle measures in screen pixels so the grab band keeps its width at
+// every zoom instead of spanning whole source pixels.
+func (u *windowUI) hitCropHandle(viewPoint editor.Point, bounds image.Rectangle, viewport coords.Viewport) cropHandle {
+	if u.controller.Mode != workflow.ModeEditing || viewport.Scale <= 0 || bounds.Empty() {
 		return cropHandleNone
 	}
-	tolerance := cropHandleSourceTolerance(scale)
-	x, y := point.X, point.Y
-	withinVerticalSpan := y >= bounds.Min.Y-tolerance && y <= bounds.Max.Y+tolerance
-	withinHorizontalSpan := x >= bounds.Min.X-tolerance && x <= bounds.Max.X+tolerance
-	nearLeft := withinVerticalSpan && absInt(x-bounds.Min.X) <= tolerance
-	nearRight := withinVerticalSpan && absInt(x-bounds.Max.X) <= tolerance
-	nearTop := withinHorizontalSpan && absInt(y-bounds.Min.Y) <= tolerance
-	nearBottom := withinHorizontalSpan && absInt(y-bounds.Max.Y) <= tolerance
+	edges := image.Rectangle{Min: viewport.SourceToView(bounds.Min), Max: viewport.SourceToView(bounds.Max)}
+	tolerance := cropHandleScreenTolerance
+	x, y := viewPoint.X, viewPoint.Y
+	withinVerticalSpan := y >= edges.Min.Y-tolerance && y <= edges.Max.Y+tolerance
+	withinHorizontalSpan := x >= edges.Min.X-tolerance && x <= edges.Max.X+tolerance
+	nearLeft := withinVerticalSpan && absInt(x-edges.Min.X) <= tolerance
+	nearRight := withinVerticalSpan && absInt(x-edges.Max.X) <= tolerance
+	nearTop := withinHorizontalSpan && absInt(y-edges.Min.Y) <= tolerance
+	nearBottom := withinHorizontalSpan && absInt(y-edges.Max.Y) <= tolerance
 	var handle cropHandle
 	if nearLeft {
 		handle |= cropHandleLeft
@@ -5718,11 +5721,17 @@ func (u *windowUI) hitCropHandle(point editor.Point, bounds image.Rectangle, sca
 	return handle
 }
 
-func cropHandleSourceTolerance(scale float64) int {
-	if scale <= 0 {
-		return 0
+// canvasViewToSourceEdge returns the pixel boundary nearest to viewPoint. A crop
+// edge lies between pixels, so rounding puts it where the pointer is even when
+// one pixel spans many screen pixels; flooring would drop the pixel under a
+// pointer resting just inside the right or bottom edge.
+func canvasViewToSourceEdge(viewPoint editor.Point, viewport coords.Viewport) editor.Point {
+	x := int(math.Round(float64(viewPoint.X-viewport.View.Min.X) / viewport.Scale))
+	y := int(math.Round(float64(viewPoint.Y-viewport.View.Min.Y) / viewport.Scale))
+	return editor.Point{
+		X: viewport.Source.Min.X + max(0, min(x, viewport.Source.Dx())),
+		Y: viewport.Source.Min.Y + max(0, min(y, viewport.Source.Dy())),
 	}
-	return max(0, int(math.Floor(cropHandleScreenTolerance/scale)))
 }
 
 func (u *windowUI) updateCropPreview(point editor.Point, bounds image.Rectangle) {
@@ -5925,12 +5934,19 @@ func (u *windowUI) drawCropFrame(ops *op.Ops, sourceRect image.Rectangle, scale 
 	}
 	drawCropDim(ops, sourceRect, rect)
 	u.drawOutputBorderPreview(ops, sourceRect, rect)
-	width := float32(max(1, int(math.Round(2/scale))))
-	drawStrokeRect(ops, rectToEditorRect(rect), color.NRGBA{R: 56, G: 189, B: 248, A: 230}, width)
 
-	handleSize := max(4, int(math.Round(8/scale)))
-	for _, center := range cropHandleCenters(rect) {
-		drawHandleSquare(ops, center, handleSize)
+	// The frame and handles keep their on-screen size at every zoom. Sized in
+	// source pixels they grow with zoom and cover a small capture entirely.
+	defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(float32(1/scale), float32(1/scale)))).Push(ops).Pop()
+	view := image.Rect(
+		int(math.Round(float64(rect.Min.X)*scale)),
+		int(math.Round(float64(rect.Min.Y)*scale)),
+		int(math.Round(float64(rect.Max.X)*scale)),
+		int(math.Round(float64(rect.Max.Y)*scale)),
+	)
+	drawStrokeRect(ops, rectToEditorRect(view), color.NRGBA{R: 56, G: 189, B: 248, A: 230}, 2)
+	for _, center := range cropHandleCenters(view) {
+		drawHandleSquare(ops, center, 8)
 	}
 }
 
@@ -6479,7 +6495,7 @@ func (u *windowUI) handleCanvasPointer(gtx layout.Context, w *app.Window, bounds
 			}
 		case pointer.Enter, pointer.Move:
 			if insideImage {
-				u.cropHoverHandle = u.hitCropHandle(point, cropRect, viewport.Scale)
+				u.cropHoverHandle = u.hitCropHandle(viewPoint, cropRect, viewport)
 			} else {
 				u.cropHoverHandle = cropHandleNone
 			}
@@ -6497,7 +6513,7 @@ func (u *windowUI) handleCanvasPointer(gtx layout.Context, w *app.Window, bounds
 				continue
 			}
 			if u.controller.Mode == workflow.ModeEditing && insideImage {
-				handle := u.hitCropHandle(point, cropRect, viewport.Scale)
+				handle := u.hitCropHandle(viewPoint, cropRect, viewport)
 				if handle != cropHandleNone {
 					u.cropDragging = true
 					u.cropDragHandle = handle
@@ -6530,7 +6546,7 @@ func (u *windowUI) handleCanvasPointer(gtx layout.Context, w *app.Window, bounds
 				continue
 			}
 			if u.cropDragging {
-				u.updateCropPreview(point, bounds)
+				u.updateCropPreview(canvasViewToSourceEdge(viewPoint, viewport), bounds)
 				w.Invalidate()
 				continue
 			}
@@ -6549,7 +6565,7 @@ func (u *windowUI) handleCanvasPointer(gtx layout.Context, w *app.Window, bounds
 				continue
 			}
 			if u.cropDragging {
-				u.updateCropPreview(point, bounds)
+				u.updateCropPreview(canvasViewToSourceEdge(viewPoint, viewport), bounds)
 				u.commitCropPreview()
 				u.cropDragging = false
 				w.Invalidate()

@@ -52,7 +52,7 @@ Capture-overlay `Esc` and right-click cancel selection. In the main window, unmo
 
 The workflow controller owns the captured image, visible crop, selected screen coordinates, annotations, and a bounded 20-entry edit history. The UI owns transient gestures, text editing, pan/zoom, and canvas-view history. Export rendering applies the visible crop, annotations, mosaic/highlighter behavior, and optional output border.
 
-Gio samples images bilinearly without mipmaps, so below 50% zoom the canvas draws a copy box-averaged by an integer factor (`internal/ui/imagescale.go`), cached per displayed bitmap and factor and released with the other transient caches. At whole-number zoom levels of 100% and above it uses nearest filtering. The crop magnifier and rotation preview keep drawing the full-resolution bitmap.
+Gio samples images bilinearly without mipmaps, so below 50% zoom the canvas draws a copy box-averaged by an integer factor (`internal/ui/imagescale.go`), cached per displayed bitmap and factor and released with the other transient caches. At whole-number zoom levels of 100% and above it uses nearest filtering; fractional zoom above 100% draws a nearest-enlarged copy by the next whole number that the GPU shrinks by less than 2x. Zoom ranges up to 6400%, and small captures open fitted to the canvas within that limit. The crop frame, its handles, and their hit band are sized in screen pixels at every zoom, and a dragged crop edge snaps to the pixel boundary nearest the pointer. The crop magnifier and rotation preview keep drawing the full-resolution bitmap.
 
 Copy emits PNG data. Save supports the formats implemented by the exporter and uses same-directory temporary files plus atomic replacement. Auto-save writes the cropped unannotated original. Imported, dropped, and clipboard images are decoded asynchronously with file-size and pixel-count limits.
 
@@ -70,7 +70,7 @@ Image rotation/flip behavior is specified in [ADR-0001](adr/0001-flatten-image-t
 
 - Configuration is JSON next to the executable and is merged with defaults on load. It includes the saved-region preset list, active preset, whether the hotkey uses it, and whether captures open the editor. The former single-region field is migrated into the preset list on load.
 - The default save location resolves through Windows known folders.
-- The filmstrip scans the save folder, loads thumbnails on workers, and sends deletion through the Windows recycle bin. List thumbnails are decoded to their on-screen box in physical pixels; the hover preview decodes only the hovered file, on its own worker, and keeps that single image until transient caches are released. Both use a box pre-pass followed by Catmull-Rom.
+- The filmstrip scans the save folder, loads thumbnails on workers, and sends deletion through the Windows recycle bin. List thumbnails are decoded to their on-screen box in physical pixels; the hover preview decodes only the hovered file, on its own worker, and keeps that single image until transient caches are released. Both are produced at their display size: reductions use a box pre-pass followed by Catmull-Rom, and images smaller than the box are nearest-enlarged by a whole number and then bilinearly shrunk by less than 2x so pixels stay sharp blocks.
 - The native helper is a hidden, timeout-bound child process that exchanges JSON metadata and temporary PNG files. `INSTANTCAPTURE_WINDOW_HELPER` can override helper discovery and is an executable trust boundary.
 
 ## Concurrency boundaries

@@ -3603,30 +3603,62 @@ func TestHotkeySaveFailureRestoresPreviousRegistration(t *testing.T) {
 func TestHitCropHandleUsesTightScreenTolerance(t *testing.T) {
 	u := &windowUI{controller: &workflow.Controller{Mode: workflow.ModeEditing}}
 	bounds := image.Rect(0, 0, 200, 120)
+	actual := coords.Viewport{Source: bounds, View: image.Rect(10, 10, 210, 130), Scale: 1}
 
-	if got := u.hitCropHandle(editor.Point{X: 4, Y: 60}, bounds, 1); got != cropHandleLeft {
+	if got := u.hitCropHandle(editor.Point{X: 14, Y: 70}, bounds, actual); got != cropHandleLeft {
 		t.Fatalf("near left handle = %v, want %v", got, cropHandleLeft)
 	}
-	if got := u.hitCropHandle(editor.Point{X: 5, Y: 60}, bounds, 1); got != cropHandleNone {
+	if got := u.hitCropHandle(editor.Point{X: 15, Y: 70}, bounds, actual); got != cropHandleNone {
 		t.Fatalf("inside non-border point = %v, want none", got)
 	}
-	if got := u.hitCropHandle(editor.Point{X: 1, Y: 60}, bounds, 8); got != cropHandleNone {
-		t.Fatalf("high-zoom non-border point = %v, want none", got)
+
+	zoomed := coords.Viewport{Source: bounds, View: image.Rect(0, 0, 1600, 960), Scale: 8}
+	if got := u.hitCropHandle(editor.Point{X: 5, Y: 480}, bounds, zoomed); got != cropHandleNone {
+		t.Fatalf("high-zoom point inside the first pixel = %v, want none", got)
 	}
-	if got := u.hitCropHandle(editor.Point{X: 0, Y: 60}, bounds, 8); got != cropHandleLeft {
+	if got := u.hitCropHandle(editor.Point{X: 4, Y: 480}, bounds, zoomed); got != cropHandleLeft {
 		t.Fatalf("high-zoom border point = %v, want %v", got, cropHandleLeft)
+	}
+	if got := u.hitCropHandle(editor.Point{X: 1596, Y: 956}, bounds, zoomed); got != cropHandleRight|cropHandleBottom {
+		t.Fatalf("high-zoom bottom-right corner = %v, want right|bottom", got)
 	}
 }
 
 func TestHitCropHandleRequiresPointWithinBorderSpan(t *testing.T) {
 	u := &windowUI{controller: &workflow.Controller{Mode: workflow.ModeEditing}}
 	bounds := image.Rect(50, 50, 150, 120)
+	viewport := coords.Viewport{Source: image.Rect(0, 0, 200, 200), View: image.Rect(0, 0, 200, 200), Scale: 1}
 
-	if got := u.hitCropHandle(editor.Point{X: 50, Y: 20}, bounds, 1); got != cropHandleNone {
+	if got := u.hitCropHandle(editor.Point{X: 50, Y: 20}, bounds, viewport); got != cropHandleNone {
 		t.Fatalf("point outside vertical span = %v, want none", got)
 	}
-	if got := u.hitCropHandle(editor.Point{X: 80, Y: 50}, bounds, 1); got != cropHandleTop {
+	if got := u.hitCropHandle(editor.Point{X: 80, Y: 50}, bounds, viewport); got != cropHandleTop {
 		t.Fatalf("top border handle = %v, want %v", got, cropHandleTop)
+	}
+}
+
+func TestCanvasViewToSourceEdgeSnapsToNearestPixelBoundary(t *testing.T) {
+	viewport := coords.Viewport{Source: image.Rect(0, 0, 4, 4), View: image.Rect(100, 50, 356, 306), Scale: 64}
+	for _, tc := range []struct {
+		view editor.Point
+		want editor.Point
+	}{
+		{editor.Point{X: 353, Y: 303}, editor.Point{X: 4, Y: 4}}, // just inside the far edge
+		{editor.Point{X: 131, Y: 81}, editor.Point{X: 0, Y: 0}},  // left half of the first pixel
+		{editor.Point{X: 133, Y: 83}, editor.Point{X: 1, Y: 1}},  // right half of the first pixel
+		{editor.Point{X: 999, Y: -99}, editor.Point{X: 4, Y: 0}}, // outside clamps to the image
+	} {
+		if got := canvasViewToSourceEdge(tc.view, viewport); got != tc.want {
+			t.Fatalf("edge(%v) = %v, want %v", tc.view, got, tc.want)
+		}
+	}
+}
+
+func TestCanvasViewportInitialFitEnlargesTinyCaptureBeyondEightTimes(t *testing.T) {
+	u := &windowUI{canvasZoom: 1}
+	viewport := u.canvasViewport(image.Rect(0, 0, 4, 4), image.Rect(0, 0, 1080, 700))
+	if viewport.Scale != maxCanvasZoom || viewport.View.Size() != image.Pt(256, 256) {
+		t.Fatalf("tiny capture scale %v view %v, want %v and 256x256", viewport.Scale, viewport.View.Size(), maxCanvasZoom)
 	}
 }
 

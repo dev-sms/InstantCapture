@@ -145,14 +145,56 @@ func TestNearestUpscaleSubImage(t *testing.T) {
 	}
 }
 
-func TestResizeHighQualityFitsWithoutEnlarging(t *testing.T) {
+func TestResizeHighQualityFitsBounds(t *testing.T) {
 	big := resizeHighQuality(image.NewRGBA(image.Rect(0, 0, 3840, 2160)), image.Pt(320, 320))
 	if big.Bounds().Size() != image.Pt(320, 180) {
 		t.Fatalf("size = %v", big.Bounds().Size())
 	}
 	small := resizeHighQuality(image.NewNRGBA(image.Rect(0, 0, 50, 40)), image.Pt(320, 320))
-	if small.Bounds().Size() != image.Pt(50, 40) {
+	if small.Bounds().Size() != image.Pt(320, 256) {
 		t.Fatalf("small size = %v", small.Bounds().Size())
+	}
+}
+
+func TestResizeHighQualityEnlargesSmallSourceAsSharpBlocks(t *testing.T) {
+	ring := color.NRGBA{R: 0x95, G: 0x86, B: 0x3A, A: 255}
+	yellow := color.NRGBA{R: 0xFF, G: 0xEC, B: 0x01, A: 255}
+	src := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	for y := range 4 {
+		for x := range 4 {
+			c := ring
+			if x >= 1 && x <= 2 && y >= 1 && y <= 2 {
+				c = yellow
+			}
+			src.SetNRGBA(x, y, c)
+		}
+	}
+	rgba := func(c color.NRGBA) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
+
+	got := resizeHighQuality(src, image.Pt(194, 181))
+	if got.Bounds().Size() != image.Pt(181, 181) {
+		t.Fatalf("size = %v, want 181x181", got.Bounds().Size())
+	}
+	// Each source pixel spans about 45 output pixels; a bilinear stretch would
+	// blend across that whole span, sharp blocks only at the seam.
+	for _, x := range []int{2, 40, 141, 178} {
+		if c := got.RGBAAt(x, 70); c != rgba(ring) {
+			t.Fatalf("ring pixel (%d,70) = %v, want %v", x, c, ring)
+		}
+	}
+	for _, x := range []int{50, 90, 130} {
+		if c := got.RGBAAt(x, 70); c != rgba(yellow) {
+			t.Fatalf("yellow pixel (%d,70) = %v, want %v", x, c, yellow)
+		}
+	}
+
+	exact := resizeHighQuality(src, image.Pt(184, 184))
+	for y := range 184 {
+		for x := range 184 {
+			if c, want := exact.RGBAAt(x, y), rgba(src.NRGBAAt(x/46, y/46)); c != want {
+				t.Fatalf("whole-number enlargement pixel (%d,%d) = %v, want %v", x, y, c, want)
+			}
+		}
 	}
 }
 
