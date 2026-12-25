@@ -61,6 +61,7 @@ type Config struct {
 	OutputBorderWidth   int                 `json:"output_border_width"`
 	HighlighterWidth    int                 `json:"highlighter_width"`
 	HighlighterAlpha    int                 `json:"highlighter_alpha"`
+	HighlighterColor    string              `json:"highlighter_color,omitempty"`
 	MosaicBlockSize     int                 `json:"mosaic_block_size"`
 	MosaicWidth         int                 `json:"mosaic_width"`
 	CopyFormat          string              `json:"copy_format"`
@@ -68,6 +69,7 @@ type Config struct {
 	CopyScalePercent    int                 `json:"copy_scale_percent"`
 	TextSize            int                 `json:"text_size"`
 	TextColor           string              `json:"text_color"`
+	TextFont            string              `json:"text_font"`
 	RecentColors        []string            `json:"recent_colors,omitempty"`
 	TraySettingsVersion int                 `json:"tray_settings_version"`
 }
@@ -78,6 +80,13 @@ const (
 	AfterCaptureInplace = "inplace"
 	AfterCaptureEditor  = "editor"
 	AfterCaptureHidden  = "hidden"
+)
+
+const (
+	MaxStrokeWidth      = 100
+	MaxHighlighterWidth = 100
+	MinMosaicWidth      = 8
+	MaxMosaicWidth      = 200
 )
 
 const (
@@ -159,7 +168,7 @@ func Load() (Config, error) {
 	if cfg.MosaicBlockSize < 4 || cfg.MosaicBlockSize > 40 {
 		cfg.MosaicBlockSize = Default().MosaicBlockSize
 	}
-	if cfg.MosaicWidth < 8 || cfg.MosaicWidth > 80 {
+	if cfg.MosaicWidth < MinMosaicWidth || cfg.MosaicWidth > MaxMosaicWidth {
 		cfg.MosaicWidth = Default().MosaicWidth
 	}
 	if cfg.TextSize < 1 || cfg.TextSize > 512 {

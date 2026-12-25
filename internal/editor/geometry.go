@@ -1,6 +1,9 @@
 package editor
 
-import "image"
+import (
+	"image"
+	"math"
+)
 
 type Point struct {
 	X int
@@ -46,4 +49,13 @@ func ordered(a, b int) (int, int) {
 		return a, b
 	}
 	return b, a
+}
+
+// ArrowShape returns the stroke width and head length to draw an arrow with. A
+// thick stroke on a short arrow would merge the shaft and head into a blob, so
+// the stroke is limited to a fifth of the length; dragging further thickens it.
+func ArrowShape(start, end Point, width float64) (stroke, head float64) {
+	length := math.Hypot(float64(end.X-start.X), float64(end.Y-start.Y))
+	stroke = min(width, max(3, length/5))
+	return stroke, max(16, min(stroke*4, length*0.6))
 }

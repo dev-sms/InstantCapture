@@ -373,7 +373,7 @@ func drawCommand(ctx *gg.Context, command editor.RenderCommand) error {
 		)
 		ctx.Stroke()
 	case editor.ToolArrow:
-		drawArrow(ctx, command.Rect)
+		drawArrow(ctx, command.Rect, command.Style.Width)
 	case editor.ToolLine:
 		drawLine(ctx, command.Rect)
 	default:
@@ -649,17 +649,18 @@ func textFaceSupportsHangul(face font.Face, value string) bool {
 	return true
 }
 
-func drawArrow(ctx *gg.Context, rect editor.Rect) {
+func drawArrow(ctx *gg.Context, rect editor.Rect, width float64) {
 	startX := float64(rect.Min.X)
 	startY := float64(rect.Min.Y)
 	endX := float64(rect.Max.X)
 	endY := float64(rect.Max.Y)
 
+	stroke, headLen := editor.ArrowShape(rect.Min, rect.Max, width)
+	ctx.SetLineWidth(stroke)
 	ctx.DrawLine(startX, startY, endX, endY)
 	ctx.Stroke()
 
 	angle := math.Atan2(endY-startY, endX-startX)
-	headLen := 16.0
 	spread := math.Pi / 7
 	for _, sign := range []float64{-1, 1} {
 		x := endX - headLen*math.Cos(angle+sign*spread)

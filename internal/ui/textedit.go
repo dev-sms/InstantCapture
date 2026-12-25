@@ -29,12 +29,6 @@ import (
 	"instantcapture/internal/workflow"
 )
 
-func (u *windowUI) layoutTextToolButton(gtx layout.Context) layout.Dimensions {
-	dims := u.iconToolButton(gtx, &u.textButton, editor.ToolText)
-	u.layoutTextPopover(gtx, dims, false)
-	return dims
-}
-
 // layoutTextPopover draws the text style controls next to their tool button.
 func (u *windowUI) layoutTextPopover(gtx layout.Context, dims layout.Dimensions, above bool) {
 	if !u.textEditing {
@@ -69,7 +63,7 @@ func (u *windowUI) layoutTextToolControls(gtx layout.Context, above bool) layout
 		return layout.Dimensions{}
 	}
 	size := gtx.Constraints.Max
-	background := color.NRGBA{R: 30, G: 30, B: 36, A: 252}
+	background := barBackground
 	edge, tip := float32(0), float32(-7)
 	if above {
 		edge, tip = float32(size.Y), float32(size.Y+7)
@@ -82,7 +76,7 @@ func (u *windowUI) layoutTextToolControls(gtx layout.Context, above bool) layout
 	pointerPath.LineTo(f32.Pt(float32(size.X/2-7), edge))
 	paint.FillShape(gtx.Ops, background, clip.Outline{Path: pointerPath.End()}.Op())
 	paint.FillShape(gtx.Ops, background, clip.RRect{Rect: image.Rectangle{Max: size}, SE: 12, SW: 12, NW: 12, NE: 12}.Op(gtx.Ops))
-	drawIconRect(gtx.Ops, image.Rectangle{Max: size}.Inset(1), color.NRGBA{R: 255, G: 255, B: 255, A: 32}, 1)
+	drawRoundedOutline(gtx.Ops, image.Rectangle{Max: size}, 12, barOutline)
 	button := func(clickable *widget.Clickable, label string, active bool) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
 			style := toggleButton(u.theme, clickable, label, active)
@@ -227,7 +221,7 @@ func (u *windowUI) layoutTextSizeInput(gtx layout.Context) layout.Dimensions {
 		border = color.NRGBA{R: 239, G: 68, B: 68, A: 255}
 	}
 	paint.FillShape(gtx.Ops, color.NRGBA{R: 18, G: 18, B: 22, A: 255}, clip.RRect{Rect: image.Rectangle{Max: size}, SE: 8, SW: 8, NW: 8, NE: 8}.Op(gtx.Ops))
-	drawIconRect(gtx.Ops, image.Rectangle{Max: size}.Inset(1), border, 1)
+	drawRoundedOutline(gtx.Ops, image.Rectangle{Max: size}, 8, border)
 	inputArea := clip.RRect{Rect: image.Rectangle{Max: size}, SE: 8, SW: 8, NW: 8, NE: 8}.Push(gtx.Ops)
 	pointer.CursorText.Add(gtx.Ops)
 	event.Op(gtx.Ops, &u.textSizeEditor)
@@ -847,6 +841,7 @@ func (u *windowUI) defaultTextStyle() editor.TextStyle {
 	if u.appConfig.TextSize > 0 {
 		style.FontSize = float64(u.appConfig.TextSize)
 	}
+	style.FontFamily = editor.NormalizeTextFontFamily(editor.TextFontFamily(u.appConfig.TextFont))
 	if u.appConfig.TextColor != "" {
 		style.ColorRGBA = strokeColor(u.appConfig.TextColor)
 	}

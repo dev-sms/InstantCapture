@@ -76,7 +76,7 @@ func (u *windowUI) layoutCanvas(gtx layout.Context, w *app.Window) layout.Dimens
 	if u.inplace.active {
 		u.drawInplaceBackdrop(gtx.Ops, size)
 	} else {
-		paint.FillShape(gtx.Ops, color.NRGBA{R: 10, G: 10, B: 12, A: 255}, clip.Rect{Max: size}.Op())
+		paint.FillShape(gtx.Ops, canvasBackground, clip.Rect{Max: size}.Op())
 	}
 
 	var source image.Image
@@ -256,9 +256,10 @@ func (u *windowUI) layoutEmptyCanvas(gtx layout.Context, size image.Point) layou
 		shadowRect := image.Rect(0, gtx.Dp(unit.Dp(8)), cardSize.X, cardSize.Y+gtx.Dp(unit.Dp(8)))
 		paint.FillShape(gtx.Ops, color.NRGBA{R: 0, G: 0, B: 0, A: 80}, clip.RRect{Rect: shadowRect, SE: 28, SW: 28, NW: 28, NE: 28}.Op(gtx.Ops))
 		cardRect := image.Rectangle{Max: cardSize}
-		paint.FillShape(gtx.Ops, color.NRGBA{R: 27, G: 27, B: 31, A: 255}, clip.RRect{Rect: cardRect, SE: 24, SW: 24, NW: 24, NE: 24}.Op(gtx.Ops))
-		drawIconRect(gtx.Ops, image.Rect(1, 1, cardSize.X-1, cardSize.Y-1), color.NRGBA{R: 255, G: 255, B: 255, A: 24}, 1)
-		return layout.UniformInset(unit.Dp(30)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		paint.FillShape(gtx.Ops, barBackground, clip.RRect{Rect: cardRect, SE: 24, SW: 24, NW: 24, NE: 24}.Op(gtx.Ops))
+		drawRoundedOutline(gtx.Ops, cardRect, 24, barOutline)
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Max = cardSize.Sub(image.Pt(2*gtx.Dp(unit.Dp(30)), 2*gtx.Dp(unit.Dp(20))))
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(9))}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layoutCaptureGlyph(gtx)
@@ -329,7 +330,7 @@ func (u *windowUI) layoutCompactEmptyCanvas(gtx layout.Context, size image.Point
 		}
 		gtx.Constraints.Min = cardSize
 		gtx.Constraints.Max = cardSize
-		paint.FillShape(gtx.Ops, color.NRGBA{R: 27, G: 27, B: 31, A: 255}, clip.RRect{Rect: image.Rectangle{Max: cardSize}, SE: 18, SW: 18, NW: 18, NE: 18}.Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, barBackground, clip.RRect{Rect: image.Rectangle{Max: cardSize}, SE: 18, SW: 18, NW: 18, NE: 18}.Op(gtx.Ops))
 		return layout.UniformInset(unit.Dp(18)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(14))}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -652,7 +653,9 @@ func (u *windowUI) currentToolCursor() (toolCursorSpec, bool) {
 		}
 		style = u.controller.MosaicStyle
 		spec.Color = color.NRGBA{R: 129, G: 140, B: 248, A: 255}
-	case editor.ToolLine, editor.ToolRectangle, editor.ToolTriangle, editor.ToolCircle, editor.ToolArrow, editor.ToolText:
+	case editor.ToolText:
+		style = editor.StrokeStyle{ColorRGBA: u.targetColor(colorTargetTextDefault), Width: 1}
+	case editor.ToolLine, editor.ToolRectangle, editor.ToolTriangle, editor.ToolCircle, editor.ToolArrow:
 	default:
 		return toolCursorSpec{}, false
 	}
@@ -744,6 +747,20 @@ func (u *windowUI) drawToolCursorPreview(ops *op.Ops, scale float64) {
 	screenUnit := float32(1 / scale)
 	white := color.NRGBA{R: 255, G: 255, B: 255, A: 210}
 
+	// Shape cursors keep the tool recognizable at any width: they stop growing at
+	// a readable size, and a ring shows the real width beyond that.
+	half := max(9*screenUnit, min(spec.Width, 26*screenUnit))
+	stroke := min(spec.Width, half/2)
+	shape := rectToEditorRect(cursorEllipse(spec.Center, half))
+	switch spec.Tool {
+	case editor.ToolRectangle, editor.ToolTriangle, editor.ToolCircle, editor.ToolArrow:
+		if spec.Width/2 > half*1.2 {
+			ring := clip.Ellipse(cursorEllipse(spec.Center, spec.Width/2)).Path(ops)
+			paint.FillShape(ops, white, clip.Stroke{Path: ring, Width: 3 * screenUnit}.Op())
+			paint.FillShape(ops, spec.Color, clip.Stroke{Path: ring, Width: screenUnit}.Op())
+		}
+	}
+
 	switch spec.Tool {
 	case editor.ToolPen, editor.ToolLine, editor.ToolHighlight, editor.ToolMosaic:
 		radius := spec.Width / 2
@@ -766,36 +783,32 @@ func (u *windowUI) drawToolCursorPreview(ops *op.Ops, scale float64) {
 		paint.FillShape(ops, white, clip.Stroke{Path: outline, Width: 2 * screenUnit}.Op())
 		paint.FillShape(ops, outlineColor, clip.Stroke{Path: outline, Width: screenUnit}.Op())
 	case editor.ToolRectangle:
-		half := float32(math.Max(float64(9*screenUnit), float64(spec.Width*2)))
-		rect := editor.Rect{
-			Min: editor.Point{X: int(math.Round(float64(spec.Center.X) - float64(half))), Y: int(math.Round(float64(spec.Center.Y) - float64(half)))},
-			Max: editor.Point{X: int(math.Round(float64(spec.Center.X) + float64(half))), Y: int(math.Round(float64(spec.Center.Y) + float64(half)))},
-		}
-		drawStrokeRect(ops, rect, white, spec.Width+2*screenUnit)
-		drawStrokeRect(ops, rect, spec.Color, spec.Width)
+		drawStrokeRect(ops, shape, white, stroke+2*screenUnit)
+		drawStrokeRect(ops, shape, spec.Color, stroke)
 	case editor.ToolTriangle:
-		half := float32(math.Max(float64(9*screenUnit), float64(spec.Width*2)))
-		rect := editor.Rect{
-			Min: editor.Point{X: int(math.Round(float64(spec.Center.X) - float64(half))), Y: int(math.Round(float64(spec.Center.Y) - float64(half)))},
-			Max: editor.Point{X: int(math.Round(float64(spec.Center.X) + float64(half))), Y: int(math.Round(float64(spec.Center.Y) + float64(half)))},
-		}
-		drawStrokeTriangle(ops, rect, white, spec.Width+2*screenUnit)
-		drawStrokeTriangle(ops, rect, spec.Color, spec.Width)
+		drawStrokeTriangle(ops, shape, white, stroke+2*screenUnit)
+		drawStrokeTriangle(ops, shape, spec.Color, stroke)
 	case editor.ToolCircle:
-		radius := float32(math.Max(float64(9*screenUnit), float64(spec.Width*2)))
-		rect := cursorEllipse(spec.Center, radius)
-		drawStrokeEllipse(ops, rect, white, spec.Width+2*screenUnit)
-		drawStrokeEllipse(ops, rect, spec.Color, spec.Width)
+		drawStrokeEllipse(ops, shape.ImageRect(), white, stroke+2*screenUnit)
+		drawStrokeEllipse(ops, shape.ImageRect(), spec.Color, stroke)
 	case editor.ToolArrow:
-		extent := float32(math.Max(float64(12*screenUnit), float64(spec.Width*3)))
-		start := editor.Point{X: int(math.Round(float64(spec.Center.X) - float64(extent))), Y: int(math.Round(float64(spec.Center.Y) + float64(extent)*0.65))}
-		end := editor.Point{X: int(math.Round(float64(spec.Center.X) + float64(extent))), Y: int(math.Round(float64(spec.Center.Y) - float64(extent)*0.65))}
-		drawArrowWithHeadLength(ops, start, end, white, spec.Width+2*screenUnit, 8/scale)
-		drawArrowWithHeadLength(ops, start, end, spec.Color, spec.Width, 8/scale)
+		start := editor.Point{X: shape.Min.X, Y: shape.Max.Y}
+		end := editor.Point{X: shape.Max.X, Y: shape.Min.Y}
+		stroke = min(stroke, half/3)
+		head := float64(half) * 1.1
+		drawArrowWithHeadLength(ops, start, end, white, stroke+2*screenUnit, head)
+		drawArrowWithHeadLength(ops, start, end, spec.Color, stroke, head)
 	case editor.ToolText:
-		extent := float32(math.Max(float64(10*screenUnit), float64(spec.Width*2)))
-		drawIconLine(ops, f32.Pt(float32(spec.Center.X)-extent, float32(spec.Center.Y)-extent), f32.Pt(float32(spec.Center.X)+extent, float32(spec.Center.Y)-extent), spec.Color, 2*screenUnit)
-		drawIconLine(ops, f32.Pt(float32(spec.Center.X), float32(spec.Center.Y)-extent), f32.Pt(float32(spec.Center.X), float32(spec.Center.Y)+extent), spec.Color, 2*screenUnit)
+		// Text has no stroke, so this cursor has a fixed size and its own color.
+		center := f32.Pt(float32(spec.Center.X), float32(spec.Center.Y))
+		extent := 10 * screenUnit
+		for _, line := range []struct {
+			color color.NRGBA
+			width float32
+		}{{white, 4 * screenUnit}, {spec.Color, 2 * screenUnit}} {
+			drawIconLine(ops, center.Add(f32.Pt(-extent, -extent)), center.Add(f32.Pt(extent, -extent)), line.color, line.width)
+			drawIconLine(ops, center.Add(f32.Pt(0, -extent)), center.Add(f32.Pt(0, extent)), line.color, line.width)
+		}
 	}
 }
 
@@ -860,6 +873,9 @@ func (u *windowUI) hitCropHandle(viewPoint editor.Point, bounds image.Rectangle,
 	}
 	edges := image.Rectangle{Min: viewport.SourceToView(bounds.Min), Max: viewport.SourceToView(bounds.Max)}
 	tolerance := cropHandleScreenTolerance
+	if u.inplace.active {
+		tolerance = inplaceEdgeMargin - 2
+	}
 	x, y := viewPoint.X, viewPoint.Y
 	withinVerticalSpan := y >= edges.Min.Y-tolerance && y <= edges.Max.Y+tolerance
 	withinHorizontalSpan := x >= edges.Min.X-tolerance && x <= edges.Max.X+tolerance
@@ -1266,7 +1282,7 @@ func (u *windowUI) handleCanvasPointer(gtx layout.Context, w *app.Window, bounds
 			w.Invalidate()
 			continue
 		}
-		if u.inplace.active && !u.handleInplacePointer(pe, viewPoint) {
+		if u.inplace.active && !u.handleInplacePointer(pe, viewPoint, viewport.View) {
 			continue
 		}
 		switch pe.Kind {
@@ -1288,7 +1304,7 @@ func (u *windowUI) handleCanvasPointer(gtx layout.Context, w *app.Window, bounds
 				w.Invalidate()
 			}
 		case pointer.Enter, pointer.Move:
-			if insideImage {
+			if insideImage || u.inplace.active {
 				u.cropHoverHandle = u.hitCropHandle(viewPoint, cropRect, viewport)
 			} else {
 				u.cropHoverHandle = cropHandleNone
@@ -1306,7 +1322,8 @@ func (u *windowUI) handleCanvasPointer(gtx layout.Context, w *app.Window, bounds
 				w.Invalidate()
 				continue
 			}
-			if u.controller.Mode == workflow.ModeEditing && insideImage {
+			u.editBar.rotateOpen = false
+			if u.controller.Mode == workflow.ModeEditing && (insideImage || u.inplace.active) {
 				handle := u.hitCropHandle(viewPoint, cropRect, viewport)
 				if handle != cropHandleNone {
 					u.cropDragging = true
@@ -1489,7 +1506,8 @@ func (u *windowUI) drawGesturePreview(ops *op.Ops, scale float64) {
 		return
 	}
 	if u.activeTool == editor.ToolText {
-		drawStrokeRect(ops, editor.NewRect(u.dragStart, u.dragNow), c, width)
+		// The outline of the text box being placed, not a stroke.
+		drawStrokeRect(ops, editor.NewRect(u.dragStart, u.dragNow), barAccent, float32(1.5/max(scale, 0.01)))
 		return
 	}
 	if u.activeTool == editor.ToolArrow {
@@ -1573,7 +1591,8 @@ func drawPolyline(ops *op.Ops, points []editor.Point, c color.NRGBA, width float
 }
 
 func drawArrow(ops *op.Ops, start, end editor.Point, c color.NRGBA, width float32) {
-	drawArrowWithHeadLength(ops, start, end, c, width, 18)
+	stroke, head := editor.ArrowShape(start, end, float64(width))
+	drawArrowWithHeadLength(ops, start, end, c, float32(stroke), head)
 }
 
 func drawArrowWithHeadLength(ops *op.Ops, start, end editor.Point, c color.NRGBA, width float32, headLen float64) {

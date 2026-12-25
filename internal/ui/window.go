@@ -48,7 +48,6 @@ const (
 	maxHotkeyCaptureKeys      = 3
 	maxEditorImageFileBytes   = 256 << 20
 	maxEditorImagePixels      = 64_000_000
-	toolbarSingleRowMinWidth  = 1040
 	toastBriefDuration        = 1800 * time.Millisecond
 	toastDetailDuration       = 2400 * time.Millisecond
 	toastErrorDuration        = 3500 * time.Millisecond
@@ -249,8 +248,11 @@ type windowUI struct {
 	saveDirBrowseButton       widget.Clickable
 	strokePickerButton        widget.Clickable
 	borderPickerButton        widget.Clickable
+	highlightPickerButton     widget.Clickable
 	textColorDefaultButton    widget.Clickable
 	picker                    colorPicker
+	editBar                   editBar
+	textFontDefaultButtons    [5]widget.Clickable
 	textSizeSlider            widget.Float
 	strokeWidthSlider         widget.Float
 	borderWidthSlider         widget.Float
@@ -701,7 +703,7 @@ func newTheme() *material.Theme {
 	theme.Shaper = koreanTextShaper(editor.TextFontMalgun, false)
 	theme.Palette.Bg = color.NRGBA{R: 17, G: 17, B: 20, A: 255}
 	theme.Palette.Fg = color.NRGBA{R: 245, G: 245, B: 247, A: 255}
-	theme.Palette.ContrastBg = color.NRGBA{R: 10, G: 132, B: 255, A: 255}
+	theme.Palette.ContrastBg = barAccent
 	theme.Palette.ContrastFg = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 	return theme
 }
@@ -748,7 +750,7 @@ func NewDefaultController() *workflow.Controller {
 
 func (u *windowUI) layout(gtx layout.Context, w *app.Window) layout.Dimensions {
 	u.ensureTextShaper()
-	paint.Fill(gtx.Ops, color.NRGBA{R: 10, G: 10, B: 12, A: 255})
+	paint.Fill(gtx.Ops, canvasBackground)
 	u.cropMagnifierFrame = cropMagnifierFrame{}
 	if u.colorPickerOpen {
 		u.handleColorPickerKeys(gtx)
@@ -783,6 +785,16 @@ func (u *windowUI) layout(gtx layout.Context, w *app.Window) layout.Dimensions {
 		event.Op(gtx.Ops, &u.keyTag)
 		gtx.Execute(key.FocusCmd{Tag: &u.keyTag})
 		u.handleShortcuts(gtx)
+	} else {
+		for {
+			e, ok := gtx.Event(key.Filter{Name: key.NameEscape})
+			if !ok {
+				break
+			}
+			if ke, ok := e.(key.Event); ok && ke.State == key.Press {
+				u.showModeDropdown = false
+			}
+		}
 	}
 	u.handlePendingExternalActions(w)
 	u.handleButtons(gtx, w)
@@ -791,33 +803,27 @@ func (u *windowUI) layout(gtx layout.Context, w *app.Window) layout.Dimensions {
 		return u.layoutInplace(gtx, w)
 	}
 
-	toolbarHeight := 0
-	dropdownHeight := 0
+	headerHeight, barHeight, statusHeight := 0, 0, 0
+	measured := func(height *int, content layout.Widget) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			dims := content(gtx)
+			*height = dims.Size.Y
+			return dims
+		})
+	}
 	dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			dims := u.layoutToolbar(gtx)
-			toolbarHeight = dims.Size.Y
-			return dims
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if !u.showModeDropdown {
-				return layout.Dimensions{}
-			}
-			dims := u.layoutModeDropdown(gtx)
-			dropdownHeight = dims.Size.Y
-			return dims
-		}),
+		measured(&headerHeight, u.layoutToolbar),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return u.layoutWorkspace(gtx, w)
 		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.layoutTransformControls(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.layoutStatusBar(gtx)
-		}),
+		measured(&barHeight, u.layoutEditorBar),
+		measured(&statusHeight, u.layoutStatusBar),
 	)
-	u.layoutCropMagnifierOverlay(gtx, toolbarHeight, toolbarHeight+dropdownHeight)
+	if !u.editBar.bounds.Empty() {
+		u.editBar.bounds = u.editBar.bounds.Add(image.Pt(0, gtx.Constraints.Max.Y-statusHeight-barHeight))
+	}
+	u.layoutCropMagnifierOverlay(gtx, headerHeight, headerHeight)
+	u.layoutModeMenu(gtx, headerHeight)
 	u.layoutFilmstripHoverPreview(gtx)
 	u.layoutCopyFormatDismissLayer(gtx)
 	u.layoutToast(gtx)
@@ -840,6 +846,10 @@ func (u *windowUI) ensureTextShaper() {
 	if u.activeTool == editor.ToolText {
 		family = editor.EffectiveRichTextFontFamily(u.textEditingStyle, u.textEditingRuns)
 		bold = editor.TextRunsUseBold(u.textEditingStyle.Bold, u.textEditingRuns)
+	}
+	if u.showSettings && !u.textEditing {
+		// The settings preview shows the default font.
+		family, bold = u.defaultTextStyle().FontFamily, false
 	}
 	if u.shaperFont == "" && family == editor.TextFontMalgun && !bold {
 		u.shaperFont = editor.TextFontMalgun
@@ -905,8 +915,8 @@ func (u *windowUI) layoutDropOverlay(gtx layout.Context) {
 		cardSize := image.Pt(min(size.X-32, gtx.Dp(unit.Dp(460))), min(size.Y-32, gtx.Dp(unit.Dp(190))))
 		gtx.Constraints = layout.Exact(cardSize)
 		card := image.Rectangle{Max: cardSize}
-		paint.FillShape(gtx.Ops, color.NRGBA{R: 18, G: 35, B: 55, A: 255}, clip.RRect{Rect: card, SE: 22, SW: 22, NW: 22, NE: 22}.Op(gtx.Ops))
-		drawIconRect(gtx.Ops, image.Rect(1, 1, cardSize.X-1, cardSize.Y-1), color.NRGBA{R: 56, G: 189, B: 248, A: 255}, 3)
+		paint.FillShape(gtx.Ops, barBackground, clip.RRect{Rect: card, SE: 22, SW: 22, NW: 22, NE: 22}.Op(gtx.Ops))
+		drawRoundedOutline(gtx.Ops, card, 22, barAccent)
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1063,6 +1073,7 @@ func (u *windowUI) handleButtons(gtx layout.Context, w *app.Window) {
 	}
 	u.handleFilmstripButtons(gtx)
 	u.handleTransformButtons(gtx)
+	u.handleEditBarButtons(gtx)
 	for u.newCaptureButton.Clicked(gtx) {
 		u.beginCapture(w)
 	}
@@ -1315,8 +1326,17 @@ func (u *windowUI) handleButtons(gtx layout.Context, w *app.Window) {
 	for u.strokePickerButton.Clicked(gtx) {
 		u.openColorPicker(colorTargetStroke)
 	}
+	for u.highlightPickerButton.Clicked(gtx) {
+		u.openColorPicker(colorTargetHighlight)
+	}
 	for u.borderPickerButton.Clicked(gtx) {
 		u.openColorPicker(colorTargetBorder)
+	}
+	for i, family := range textFontFamilies() {
+		for u.textFontDefaultButtons[i].Clicked(gtx) {
+			u.appConfig.TextFont = string(family)
+			u.saveConfigStatus("기본 글꼴: " + textFontFamilyLabel(family))
+		}
 	}
 	for u.textColorDefaultButton.Clicked(gtx) {
 		u.openColorPicker(colorTargetTextDefault)
@@ -1357,11 +1377,4 @@ func (u *windowUI) scheduleOSMemoryRelease(delay time.Duration) {
 func (u *windowUI) schedulePostCaptureMemoryCleanup() {
 	u.releaseTransientImageCaches()
 	u.scheduleOSMemoryRelease(memoryReleaseDelay)
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

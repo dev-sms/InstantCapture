@@ -30,6 +30,7 @@ const (
 	colorTargetTextBackground = "text-background"
 	colorTargetTextBorder     = "text-border"
 	colorTargetTextDefault    = "text-default"
+	colorTargetHighlight      = "highlight"
 )
 
 const (
@@ -111,6 +112,8 @@ func colorTargetTitle(target string) string {
 		return "텍스트 외곽선 색"
 	case colorTargetTextDefault:
 		return "기본 글자 색"
+	case colorTargetHighlight:
+		return "형광펜 색"
 	default:
 		return "선 색"
 	}
@@ -129,6 +132,8 @@ func (u *windowUI) targetColor(target string) [4]uint8 {
 		rgba = u.textEditingStyle.BorderRGBA
 	case colorTargetTextDefault:
 		rgba = u.defaultTextStyle().ColorRGBA
+	case colorTargetHighlight:
+		rgba = highlighterColor(u.appConfig.HighlighterColor)
 	default:
 		rgba = strokeColor(u.appConfig.StrokeColor)
 	}
@@ -169,6 +174,9 @@ func (u *windowUI) setTargetColor(rgba [4]uint8) {
 		style.BorderEnabled = true
 	case colorTargetTextDefault:
 		u.appConfig.TextColor = rgbName(rgba)
+	case colorTargetHighlight:
+		u.appConfig.HighlighterColor = rgbName(rgba)
+		u.applyStrokeStyle()
 	default:
 		u.appConfig.StrokeColor = rgbName(rgba)
 		u.applyStrokeStyle()
@@ -371,14 +379,17 @@ func (u *windowUI) layoutColorPickerModal(gtx layout.Context) {
 	content.Add(gtx.Ops)
 }
 
-// colorPickerOrigin keeps the panel next to the in-place toolbar so the capture
-// stays visible, and centers it in the normal window.
+// colorPickerOrigin keeps the panel next to the toolbar so the image stays
+// visible, and centers it over the settings.
 func (u *windowUI) colorPickerOrigin(gtx layout.Context, size image.Point) image.Point {
 	window := gtx.Constraints.Max
 	at := window.Sub(size).Div(2)
+	bar := u.editBar.bounds
 	if u.inplace.active {
+		bar = u.inplace.bar
+	}
+	if !bar.Empty() && !u.showSettings {
 		gap := gtx.Dp(unit.Dp(8))
-		bar := u.inplace.bar
 		at = image.Pt(bar.Min.X+(bar.Dx()-size.X)/2, bar.Max.Y+gap)
 		if at.Y+size.Y > window.Y {
 			at.Y = bar.Min.Y - gap - size.Y
@@ -574,7 +585,7 @@ func (u *windowUI) layoutColorChip(gtx layout.Context, button *widget.Clickable,
 			)
 		})
 		call := macro.Stop()
-		background := color.NRGBA{R: 48, G: 48, B: 54, A: 255}
+		background := barHover
 		if button.Hovered() {
 			background = barActive
 		}

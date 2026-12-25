@@ -211,7 +211,7 @@ func TestWindowUILayoutFitsMinimumWindow(t *testing.T) {
 	}
 }
 
-func TestWindowUIToolbarAdaptsBetweenOneAndTwoRows(t *testing.T) {
+func TestToolbarKeepsOneRow(t *testing.T) {
 	u := &windowUI{
 		controller: workflow.NewController(&uiFakeCapturer{}),
 		theme:      newTheme(),
@@ -226,20 +226,20 @@ func TestWindowUIToolbarAdaptsBetweenOneAndTwoRows(t *testing.T) {
 		Ops:         &ops,
 	}
 
-	if got := u.layoutToolbar(gtx).Size.Y; got != 56 {
-		t.Fatalf("wide toolbar height = %d, want 56", got)
+	if got := u.layoutToolbar(gtx).Size.Y; got != 52 {
+		t.Fatalf("wide toolbar height = %d, want 52", got)
 	}
 
 	ops.Reset()
 	gtx.Constraints = layout.Exact(image.Pt(900, 92))
-	if got := u.layoutToolbar(gtx).Size.Y; got != 108 {
-		t.Fatalf("narrow toolbar height = %d, want 108", got)
+	if got := u.layoutToolbar(gtx).Size.Y; got != 52 {
+		t.Fatalf("narrow toolbar height = %d, want 52", got)
 	}
 
 	ops.Reset()
 	gtx.Constraints = layout.Exact(image.Pt(1100, 36))
-	if got := u.layoutStatusBar(gtx).Size.Y; got != 36 {
-		t.Fatalf("status bar height = %d, want 36", got)
+	if got := u.layoutStatusBar(gtx).Size.Y; got != 32 {
+		t.Fatalf("status bar height = %d, want 32", got)
 	}
 }
 
@@ -266,11 +266,8 @@ func TestMarkupToolShortcutLabelsFollowToolbarOrder(t *testing.T) {
 func TestToolbarAndEmptyCardGrowWithSystemTextScale(t *testing.T) {
 	normal := unit.Metric{PxPerDp: 1, PxPerSp: 1}
 	largeText := unit.Metric{PxPerDp: 1, PxPerSp: 2}
-	if toolbarHeight(largeText, true) <= toolbarHeight(normal, true) {
-		t.Fatal("single-row toolbar did not grow with text scale")
-	}
-	if toolbarHeight(largeText, false) <= toolbarHeight(normal, false) {
-		t.Fatal("two-row toolbar did not grow with text scale")
+	if toolbarHeight(largeText) <= toolbarHeight(normal) {
+		t.Fatal("toolbar did not grow with text scale")
 	}
 	if statusBarHeight(largeText) <= statusBarHeight(normal) {
 		t.Fatal("status bar did not grow with text scale")
@@ -292,7 +289,7 @@ func TestToolbarAndEmptyCardGrowWithSystemTextScale(t *testing.T) {
 		Now:         time.Now(),
 		Ops:         &ops,
 	}
-	if got, want := u.layoutToolbar(gtx).Size.Y, toolbarHeight(largeText, true); got != want {
+	if got, want := u.layoutToolbar(gtx).Size.Y, toolbarHeight(largeText); got != want {
 		t.Fatalf("large-text toolbar height = %d, want %d", got, want)
 	}
 
@@ -318,8 +315,8 @@ func TestTextEditingKeepsWideToolbarOnOneRow(t *testing.T) {
 		Now:         time.Now(),
 		Ops:         &ops,
 	}
-	if got := u.layoutToolbar(gtx).Size.Y; got != 56 {
-		t.Fatalf("text editing toolbar height = %d, want 56", got)
+	if got := u.layoutToolbar(gtx).Size.Y; got != 52 {
+		t.Fatalf("text editing toolbar height = %d, want 52", got)
 	}
 }
 
@@ -869,8 +866,8 @@ func TestMosaicSliderRanges(t *testing.T) {
 	if got := mosaicSliderToWidth(0); got != 8 {
 		t.Fatalf("minimum mosaic width = %d, want 8", got)
 	}
-	if got := mosaicSliderToWidth(1); got != 80 {
-		t.Fatalf("maximum mosaic width = %d, want 80", got)
+	if got := mosaicSliderToWidth(1); got != config.MaxMosaicWidth {
+		t.Fatalf("maximum mosaic width = %d, want %d", got, config.MaxMosaicWidth)
 	}
 }
 
@@ -894,7 +891,7 @@ func TestCurrentToolCursorReflectsSelectedToolStyle(t *testing.T) {
 		{tool: editor.ToolArrow, wantWidth: 7, wantColor: color.NRGBA{R: 12, G: 34, B: 56, A: 255}},
 		{tool: editor.ToolHighlight, wantWidth: 19, wantColor: color.NRGBA{R: 250, G: 204, B: 21, A: 90}},
 		{tool: editor.ToolMosaic, wantWidth: 42, wantColor: color.NRGBA{R: 129, G: 140, B: 248, A: 255}},
-		{tool: editor.ToolText, wantWidth: 7, wantColor: color.NRGBA{R: 12, G: 34, B: 56, A: 255}},
+		{tool: editor.ToolText, wantWidth: 1, wantColor: color.NRGBA{A: 255}},
 	} {
 		t.Run(string(test.tool), func(t *testing.T) {
 			u := &windowUI{

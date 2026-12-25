@@ -23,24 +23,17 @@ func (u *windowUI) layoutToast(gtx layout.Context) {
 	toastSize := compactToastSize(gtx, detailed)
 	width := toastSize.X
 	height := toastSize.Y
-	x := gtx.Constraints.Max.X - width - gtx.Dp(unit.Dp(12))
-	if x < 0 {
-		x = 0
-	}
-	y := gtx.Constraints.Max.Y - height - gtx.Dp(unit.Dp(48))
-	if y < gtx.Dp(unit.Dp(8)) {
-		y = gtx.Dp(unit.Dp(8))
-	}
-	if u.inplace.active {
-		// The bar can sit in any bottom corner.
-		x = (gtx.Constraints.Max.X - width) / 2
-		y = gtx.Dp(unit.Dp(24))
+	// Top center: the bars and the picker live at the bottom.
+	x := max(0, (gtx.Constraints.Max.X-width)/2)
+	y := gtx.Dp(unit.Dp(24))
+	if !u.inplace.active {
+		y = toolbarHeight(gtx.Metric) + gtx.Dp(unit.Dp(12))
 	}
 	defer op.Offset(image.Pt(x, y)).Push(gtx.Ops).Pop()
 	rect := image.Rectangle{Max: image.Pt(width, height)}
 	shadow := image.Rect(0, gtx.Dp(unit.Dp(3)), width, height+gtx.Dp(unit.Dp(3)))
 	paint.FillShape(gtx.Ops, color.NRGBA{R: 0, G: 0, B: 0, A: 90}, clip.RRect{Rect: shadow, SE: 12, SW: 12, NW: 12, NE: 12}.Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 38, G: 38, B: 44, A: 248}, clip.RRect{Rect: rect, SE: 11, SW: 11, NW: 11, NE: 11}.Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, barBackground, clip.RRect{Rect: rect, SE: 11, SW: 11, NW: 11, NE: 11}.Op(gtx.Ops))
 	accent := color.NRGBA{R: 10, G: 132, B: 255, A: 255}
 	if toastIsError(u.toastTitle, u.toastMessage) {
 		accent = color.NRGBA{R: 255, G: 69, B: 58, A: 255}

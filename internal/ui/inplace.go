@@ -39,6 +39,9 @@ type inplaceState struct {
 	brightness   float64
 	pending      inplaceAction
 
+	// A press outside the capture finishes on release, like Enter.
+	outsidePress *editor.Point
+
 	menuOpen bool
 	menuAt   image.Point
 
@@ -47,10 +50,7 @@ type inplaceState struct {
 	saveButton     widget.Clickable
 	windowButton   widget.Clickable
 	closeButton    widget.Clickable
-	colorButton    widget.Clickable
-	undoButton     widget.Clickable
 	menuItems      [7]widget.Clickable
-	barTag         inputTag
 	menuTag        inputTag
 }
 
@@ -421,22 +421,49 @@ func (u *windowUI) handleInplaceKey(ke key.Event) bool {
 	return false
 }
 
+const inplaceEdgeMargin = 10
+
+// outsideInplace leaves a margin around the capture so that reaching for a crop
+// edge does not finish the capture.
+func (u *windowUI) outsideInplace(at editor.Point, view image.Rectangle) bool {
+	return !image.Pt(at.X, at.Y).In(view.Inset(-inplaceEdgeMargin))
+}
+
 // handleInplacePointer reports whether the canvas should handle pe. Zooming and
 // panning are off because the capture stays where it was on screen.
-func (u *windowUI) handleInplacePointer(pe pointer.Event, at editor.Point) bool {
+func (u *windowUI) handleInplacePointer(pe pointer.Event, at editor.Point, view image.Rectangle) bool {
+	in := &u.inplace
 	switch pe.Kind {
 	case pointer.Scroll:
 		return false
+	case pointer.Cancel:
+		in.outsidePress = nil
 	case pointer.Press:
-		u.inplace.discardArmed = false
+		in.discardArmed = false
+		in.outsidePress = nil
 		if pe.Buttons.Contain(pointer.ButtonSecondary) {
 			u.dragging = false
 			u.cropDragging = false
-			u.inplace.menuOpen = true
-			u.inplace.menuAt = image.Pt(at.X, at.Y)
+			in.menuOpen = true
+			in.menuAt = image.Pt(at.X, at.Y)
 			return false
 		}
-		return pe.Buttons == pointer.ButtonPrimary
+		if pe.Buttons != pointer.ButtonPrimary {
+			return false
+		}
+		if u.outsideInplace(at, view) {
+			in.outsidePress = &at
+			return false
+		}
+	case pointer.Release:
+		if in.outsidePress != nil {
+			from := *in.outsidePress
+			in.outsidePress = nil
+			if absInt(at.X-from.X) <= inplaceEdgeMargin && absInt(at.Y-from.Y) <= inplaceEdgeMargin {
+				in.pending = inplaceDone
+			}
+			return false
+		}
 	}
 	return true
 }

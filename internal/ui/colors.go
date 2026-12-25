@@ -20,13 +20,22 @@ func drawRoundedOutline(ops *op.Ops, rect image.Rectangle, radius int, c color.N
 	paint.FillShape(ops, c, clip.Stroke{Path: path, Width: 1}.Op())
 }
 
+func highlighterColor(name string) [4]uint8 {
+	if name == "" {
+		name = "Yellow"
+	}
+	return strokeColor(name)
+}
+
 func (u *windowUI) applyStrokeStyle() {
 	u.controller.AnnotationStyle = editor.StrokeStyle{
 		ColorRGBA: strokeColor(u.appConfig.StrokeColor),
 		Width:     float64(u.appConfig.StrokeWidth),
 	}
+	highlight := highlighterColor(u.appConfig.HighlighterColor)
+	highlight[3] = uint8(u.appConfig.HighlighterAlpha)
 	u.controller.HighlighterStyle = editor.StrokeStyle{
-		ColorRGBA: [4]uint8{250, 204, 21, uint8(u.appConfig.HighlighterAlpha)},
+		ColorRGBA: highlight,
 		Width:     float64(u.appConfig.HighlighterWidth),
 	}
 	u.controller.MosaicStyle = editor.StrokeStyle{Width: float64(u.appConfig.MosaicWidth)}

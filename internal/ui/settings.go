@@ -10,6 +10,7 @@ import (
 	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -21,21 +22,6 @@ import (
 	"instantcapture/internal/config"
 	"instantcapture/internal/editor"
 )
-
-func (u *windowUI) layoutModeDropdown(gtx layout.Context) layout.Dimensions {
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 28, G: 28, B: 33, A: 255}, clip.Rect{Max: gtx.Constraints.Max}.Op())
-	return layout.Inset{Top: unit.Dp(10), Bottom: unit.Dp(10), Left: unit.Dp(180), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		modes := []string{"Region", "Window", "Scroll", "Freeform", "Fullscreen"}
-		children := make([]layout.FlexChild, 0, len(modes))
-		for i := range modes {
-			idx := i
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return toggleButton(u.theme, &u.captureModeItems[idx], modeLabel(modes[idx]), u.appConfig.CaptureMode == modes[idx]).Layout(gtx)
-			}))
-		}
-		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx, children...)
-	})
-}
 
 func (u *windowUI) layoutSettingsModal(gtx layout.Context) {
 	if !u.showSettings {
@@ -55,8 +41,7 @@ func (u *windowUI) layoutSettingsModal(gtx layout.Context) {
 	card := settingsModalCardSize(gtx)
 	position := image.Pt((size.X-card.X)/2, (size.Y-card.Y)/2)
 	defer op.Offset(position).Push(gtx.Ops).Pop()
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 30, G: 30, B: 36, A: 255}, clip.RRect{Rect: image.Rectangle{Max: card}, SE: 22, SW: 22, NW: 22, NE: 22}.Op(gtx.Ops))
-	drawIconRect(gtx.Ops, image.Rect(1, 1, card.X-1, card.Y-1), color.NRGBA{R: 255, G: 255, B: 255, A: 30}, 1)
+	drawPanel(gtx, card, 18)
 	gtx.Constraints = layout.Exact(card)
 	layout.UniformInset(unit.Dp(18)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(14))}.Layout(gtx,
@@ -69,7 +54,7 @@ func (u *windowUI) layoutSettingsModal(gtx layout.Context) {
 						return label.Layout(gtx)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return neutralButton(u.theme, &u.settingsCloseButton, "닫기").Layout(gtx)
+						return barIconButton(gtx, &u.settingsCloseButton, "닫기", "close", false)
 					}),
 				)
 			}),
@@ -83,7 +68,7 @@ func (u *windowUI) layoutSettingsModal(gtx layout.Context) {
 func settingsModalCardSize(gtx layout.Context) image.Point {
 	margin := gtx.Dp(unit.Dp(24))
 	available := image.Pt(max(0, gtx.Constraints.Max.X-margin*2), max(0, gtx.Constraints.Max.Y-margin*2))
-	return image.Pt(min(available.X, gtx.Dp(unit.Dp(980))), min(available.Y, gtx.Dp(unit.Dp(540))))
+	return image.Pt(min(available.X, gtx.Dp(unit.Dp(860))), min(available.Y, gtx.Dp(unit.Dp(640))))
 }
 
 func (u *windowUI) layoutSettings(gtx layout.Context) layout.Dimensions {
@@ -120,11 +105,6 @@ func (u *windowUI) layoutCaptureSettings(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return neutralButton(u.theme, &u.rememberRegionButton, "화면 좌표 추가").Layout(gtx)
 		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return enabledWidget(gtx, len(u.appConfig.SavedRegions) > 0, func(gtx layout.Context) layout.Dimensions {
-				return toggleButton(u.theme, &u.savedRegionButton, "기억 좌표 사용: "+onOff(u.appConfig.SavedRegionEnabled), u.appConfig.SavedRegionEnabled).Layout(gtx)
-			})
-		}),
 	}
 	after := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -137,9 +117,6 @@ func (u *windowUI) layoutCaptureSettings(gtx layout.Context) layout.Dimensions {
 			return toggleButton(u.theme, &u.afterCaptureButtons[i], option.label, selected).Layout(gtx)
 		}))
 	}
-	after = append(after, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return toggleButton(u.theme, &u.quickCopyButton, "빠른 복사 모드: "+onOff(u.appConfig.QuickCopy), u.appConfig.QuickCopy).Layout(gtx)
-	}))
 	axis := layout.Horizontal
 	if settingsPreviewStacked(gtx) {
 		axis = layout.Vertical
@@ -149,10 +126,12 @@ func (u *windowUI) layoutCaptureSettings(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: axis, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx, after...)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			label := material.Body2(u.theme, "빠른 복사 모드는 편집 화면과 파일 저장 없이 복사만 합니다. 트레이 메뉴에서도 켜고 끌 수 있습니다.")
-			label.TextSize = unit.Sp(12)
-			label.Color = color.NRGBA{R: 148, G: 163, B: 184, A: 255}
-			return label.Layout(gtx)
+			return u.layoutSettingsSwitch(gtx, &u.quickCopyButton, "빠른 복사 모드: 편집과 저장 없이 복사만 하기", u.appConfig.QuickCopy)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return enabledWidget(gtx, len(u.appConfig.SavedRegions) > 0, func(gtx layout.Context) layout.Dimensions {
+				return u.layoutSettingsSwitch(gtx, &u.savedRegionButton, "기억한 좌표를 바로 캡처하기", u.appConfig.SavedRegionEnabled)
+			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: axis, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx, controls...)
@@ -228,41 +207,50 @@ func (u *windowUI) layoutSettingsSection(gtx layout.Context, title string, conte
 		)
 	})
 	call := recording.Stop()
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 38, G: 38, B: 44, A: 255}, clip.RRect{Rect: image.Rectangle{Max: dims.Size}, SE: 14, SW: 14, NW: 14, NE: 14}.Op(gtx.Ops))
-	drawIconRect(gtx.Ops, image.Rect(1, 1, dims.Size.X-1, dims.Size.Y-1), color.NRGBA{R: 255, G: 255, B: 255, A: 20}, 1)
+	paint.FillShape(gtx.Ops, cardBackground, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(unit.Dp(12))).Op(gtx.Ops))
 	call.Add(gtx.Ops)
 	return dims
 }
 
+// layoutSettingsSwitch is a full-width row whose switch sits at the right edge.
+func (u *windowUI) layoutSettingsSwitch(gtx layout.Context, button *widget.Clickable, label string, on bool) layout.Dimensions {
+	return button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		semantic.Switch.Add(gtx.Ops)
+		semantic.LabelOp(label).Add(gtx.Ops)
+		semantic.SelectedOp(on).Add(gtx.Ops)
+		macro := op.Record(gtx.Ops)
+		dims := layout.Inset{Top: unit.Dp(7), Bottom: unit.Dp(7)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					dims := u.barLabel(label, 13, barText)(gtx)
+					dims.Size.X = gtx.Constraints.Max.X
+					return dims
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return drawSwitch(gtx, on) }),
+			)
+		})
+		call := macro.Stop()
+		call.Add(gtx.Ops)
+		return dims
+	})
+}
+
 func (u *windowUI) layoutGeneralSettings(gtx layout.Context) layout.Dimensions {
-	if settingsPreviewStacked(gtx) {
-		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Start, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return toggleButton(u.theme, &u.hotkeyButton, u.hotkeyButtonLabel(), true).Layout(gtx)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return toggleButton(u.theme, &u.hotkeyActionButton, u.hotkeyActionLabel(), u.appConfig.HotkeyOpensWindow).Layout(gtx)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return toggleButton(u.theme, &u.hideMinButton, "최소화 시 트레이: "+onOff(u.appConfig.HideOnMinimize), u.appConfig.HideOnMinimize).Layout(gtx)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return toggleButton(u.theme, &u.hideFocusButton, "자동 숨기기: "+onOff(u.appConfig.HideOnFocusLoss), u.appConfig.HideOnFocusLoss).Layout(gtx)
-			}),
-		)
-	}
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(10))}.Layout(gtx,
+	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(4))}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.hotkeyButton, u.hotkeyButtonLabel(), true).Layout(gtx)
+			return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = 0
+				return toggleButton(u.theme, &u.hotkeyButton, u.hotkeyButtonLabel(), u.hotkeyCaptureMode).Layout(gtx)
+			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.hotkeyActionButton, u.hotkeyActionLabel(), u.appConfig.HotkeyOpensWindow).Layout(gtx)
+			return u.layoutSettingsSwitch(gtx, &u.hotkeyActionButton, "단축키를 누르면 캡처 대신 편집창 열기", u.appConfig.HotkeyOpensWindow)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.hideMinButton, "최소화 시 트레이: "+onOff(u.appConfig.HideOnMinimize), u.appConfig.HideOnMinimize).Layout(gtx)
+			return u.layoutSettingsSwitch(gtx, &u.hideMinButton, "최소화하면 트레이로 숨기기", u.appConfig.HideOnMinimize)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.hideFocusButton, "자동 숨기기: "+onOff(u.appConfig.HideOnFocusLoss), u.appConfig.HideOnFocusLoss).Layout(gtx)
+			return u.layoutSettingsSwitch(gtx, &u.hideFocusButton, "다른 창을 클릭하면 트레이로 숨기기", u.appConfig.HideOnFocusLoss)
 		}),
 	)
 }
@@ -430,6 +418,16 @@ func (u *windowUI) layoutHighlighterSettingsControls(gtx layout.Context) layout.
 	oldAlpha := u.appConfig.HighlighterAlpha
 	dims := layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return u.layoutSettingsControlLabel(gtx, "색상")
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return u.layoutTargetChip(gtx, &u.highlightPickerButton, colorTargetHighlight)
+				}),
+			)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return u.layoutSettingsControlLabel(gtx, "두께")
@@ -546,7 +544,9 @@ func (u *windowUI) layoutSettingsWithPreview(gtx layout.Context, controls, previ
 	}
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(12))}.Layout(gtx,
 		layout.Rigid(controls),
-		layout.Flexed(1, func(layout.Context) layout.Dimensions { return layout.Dimensions{} }),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Min.X, 0)}
+		}),
 		layout.Rigid(preview),
 	)
 }
@@ -574,8 +574,7 @@ func (u *windowUI) layoutSettingsPreviewCard(gtx layout.Context, drawPreview fun
 	}
 	gtx.Constraints = layout.Exact(size)
 	rect := image.Rectangle{Max: size}
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 20, G: 24, B: 33, A: 255}, clip.RRect{Rect: rect, SE: 14, SW: 14, NW: 14, NE: 14}.Op(gtx.Ops))
-	drawIconRect(gtx.Ops, image.Rect(1, 1, size.X-1, size.Y-1), color.NRGBA{R: 148, G: 163, B: 184, A: 65}, 1)
+	paint.FillShape(gtx.Ops, chromeBackground, clip.RRect{Rect: rect, SE: 14, SW: 14, NW: 14, NE: 14}.Op(gtx.Ops))
 
 	labelOffset := op.Offset(image.Pt(gtx.Dp(unit.Dp(10)), gtx.Dp(unit.Dp(7)))).Push(gtx.Ops)
 	label := material.Body2(u.theme, "미리보기")
@@ -593,7 +592,9 @@ func (u *windowUI) layoutSettingsPreviewCard(gtx layout.Context, drawPreview fun
 		size.X-gtx.Dp(unit.Dp(10)),
 		size.Y-gtx.Dp(unit.Dp(9)),
 	)
+	inside := clip.Rect(preview).Push(gtx.Ops)
 	drawPreview(gtx.Ops, preview)
+	inside.Pop()
 	return layout.Dimensions{Size: size}
 }
 
@@ -682,6 +683,7 @@ func (u *windowUI) layoutTextSettings(gtx layout.Context) layout.Dimensions {
 				label := material.Label(u.theme, unit.Sp(float32(style.FontSize)/max(0.1, gtx.Metric.PxPerSp)), "가나 Aa")
 				label.Color = color.NRGBA{R: style.ColorRGBA[0], G: style.ColorRGBA[1], B: style.ColorRGBA[2], A: 255}
 				label.MaxLines = 1
+				label.Font.Typeface = font.Typeface(string(style.FontFamily) + ", Malgun Gothic, sans-serif")
 				return label.Layout(gtx)
 			})
 		})
@@ -691,6 +693,21 @@ func (u *windowUI) layoutTextSettings(gtx layout.Context) layout.Dimensions {
 func (u *windowUI) layoutTextSettingsControls(gtx layout.Context) layout.Dimensions {
 	size := int(u.defaultTextStyle().FontSize)
 	dims := layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.layoutSettingsControlLabel(gtx, "기본 글꼴")
+			})}
+			current := u.defaultTextStyle().FontFamily
+			for i, family := range textFontFamilies() {
+				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					style := toggleButton(u.theme, &u.textFontDefaultButtons[i], textFontFamilyLabel(family), family == current)
+					style.TextSize = unit.Sp(12)
+					style.Inset = layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(10), Right: unit.Dp(10)}
+					return style.Layout(gtx)
+				}))
+			}
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(5))}.Layout(gtx, children...)
+		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -745,25 +762,21 @@ func sliderToTextSize(value float32) int {
 	return minDefaultTextSize + int(math.Round(float64(value)*(maxDefaultTextSize-minDefaultTextSize)))
 }
 
-func widthToSlider(width int) float32 {
-	if width < 1 {
-		width = 1
-	}
-	if width > 12 {
-		width = 12
-	}
-	return float32(width-1) / 11
+// Brush widths use a squared scale: small widths get most of the slider, where a
+// pixel matters, and large ones stay reachable.
+func brushToSlider(value, low, high int) float32 {
+	value = max(low, min(value, high))
+	return float32(math.Sqrt(float64(value-low) / float64(high-low)))
 }
 
-func sliderToWidth(value float32) int {
-	if value < 0 {
-		value = 0
-	}
-	if value > 1 {
-		value = 1
-	}
-	return 1 + int(math.Round(float64(value*11)))
+func sliderToBrush(value float32, low, high int) int {
+	t := float64(clampUnit(value))
+	return low + int(math.Round(t*t*float64(high-low)))
 }
+
+func widthToSlider(width int) float32 { return brushToSlider(width, 1, config.MaxStrokeWidth) }
+
+func sliderToWidth(value float32) int { return sliderToBrush(value, 1, config.MaxStrokeWidth) }
 
 func outputBorderWidthToSlider(width int) float32 {
 	if width < 1 {
@@ -786,23 +799,11 @@ func outputBorderSliderToWidth(value float32) int {
 }
 
 func highlighterWidthToSlider(width int) float32 {
-	if width < 4 {
-		width = 4
-	}
-	if width > 32 {
-		width = 32
-	}
-	return float32(width-4) / 28
+	return brushToSlider(width, 4, config.MaxHighlighterWidth)
 }
 
 func highlighterSliderToWidth(value float32) int {
-	if value < 0 {
-		value = 0
-	}
-	if value > 1 {
-		value = 1
-	}
-	return 4 + int(math.Round(float64(value*28)))
+	return sliderToBrush(value, 4, config.MaxHighlighterWidth)
 }
 
 func highlighterAlphaToSlider(alpha int) float32 {
@@ -846,23 +847,11 @@ func mosaicSliderToBlockSize(value float32) int {
 }
 
 func mosaicWidthToSlider(width int) float32 {
-	if width < 8 {
-		width = 8
-	}
-	if width > 80 {
-		width = 80
-	}
-	return float32(width-8) / 72
+	return brushToSlider(width, config.MinMosaicWidth, config.MaxMosaicWidth)
 }
 
 func mosaicSliderToWidth(value float32) int {
-	if value < 0 {
-		value = 0
-	}
-	if value > 1 {
-		value = 1
-	}
-	return 8 + int(math.Round(float64(value*72)))
+	return sliderToBrush(value, config.MinMosaicWidth, config.MaxMosaicWidth)
 }
 
 func validCaptureMode(mode string) bool {

@@ -141,34 +141,27 @@ func (u *windowUI) drawRotationPreview(gtx layout.Context, img image.Image, view
 }
 
 func (u *windowUI) layoutTransformControls(gtx layout.Context) layout.Dimensions {
-	if u.controller.Mode != workflow.ModeEditing {
-		return layout.Dimensions{}
-	}
-	return layout.UniformInset(unit.Dp(6)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return enabledWidget(gtx, !u.rotation.Active, func(gtx layout.Context) layout.Dimensions {
-					direction := "시계 방향"
-					if u.transformCounterclockwise {
-						direction = "반시계 방향"
-					}
-					labels := []string{direction, "90°", "180°", "270°", "좌우 반전", "상하 반전"}
-					children := make([]layout.FlexChild, len(labels))
-					for i, label := range labels {
-						children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return neutralButton(u.theme, &u.transformButtons[i], label).Layout(gtx)
-						})
-					}
-					return layout.Flex{Gap: gtx.Dp(unit.Dp(5)), Alignment: layout.Middle}.Layout(gtx, children...)
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				label := material.Body2(u.theme, "회전·반전: 현재 크롭과 주석을 합칩니다. 외곽선은 출력 때 적용 · Ctrl+Z로 복원")
-				label.TextSize = unit.Sp(11)
-				return label.Layout(gtx)
-			}),
-		)
-	})
+	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(7))}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return enabledWidget(gtx, !u.rotation.Active, func(gtx layout.Context) layout.Dimensions {
+				direction := "시계 방향"
+				if u.transformCounterclockwise {
+					direction = "반시계 방향"
+				}
+				labels := []string{direction, "90°", "180°", "270°", "좌우 반전", "상하 반전"}
+				children := make([]layout.FlexChild, len(labels))
+				for i, label := range labels {
+					children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return u.barTextButton(gtx, &u.transformButtons[i], label, "", barHover, barActive, barText)
+					})
+				}
+				return layout.Flex{Gap: gtx.Dp(unit.Dp(5)), Alignment: layout.Middle}.Layout(gtx, children...)
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.barLabel("지금 보이는 모습 그대로 합쳐서 돌립니다. Ctrl+Z로 되돌릴 수 있습니다.", 11, barMuted)(gtx)
+		}),
+	)
 }
 
 func (u *windowUI) handleTransformButtons(gtx layout.Context) {

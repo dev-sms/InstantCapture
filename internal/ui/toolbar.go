@@ -7,6 +7,8 @@ import (
 	"math"
 	"strings"
 
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -64,29 +66,301 @@ func nextMosaicMode(mode editor.MosaicMode) editor.MosaicMode {
 	}
 }
 
-func (u *windowUI) layoutToolbar(gtx layout.Context) layout.Dimensions {
-	singleRow := gtx.Constraints.Max.X >= gtx.Dp(unit.Dp(toolbarSingleRowMinWidth))
-	barHeight := toolbarHeight(gtx.Metric, singleRow)
-	gtx.Constraints.Min.Y = barHeight
-	gtx.Constraints.Max.Y = barHeight
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 24, G: 24, B: 28, A: 250}, clip.Rect{Max: gtx.Constraints.Max}.Op())
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 18}, clip.Rect{Min: image.Pt(0, barHeight-1), Max: image.Pt(gtx.Constraints.Max.X, barHeight)}.Op())
-	return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4), Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		if singleRow {
-			return u.layoutSingleRowToolbar(gtx)
+// editBar holds the controls shared by the in-place bar and the editor bar.
+type editBar struct {
+	color      widget.Clickable
+	undo       widget.Clickable
+	redo       widget.Clickable
+	rotate     widget.Clickable
+	rotateOpen bool
+	brushDirty bool
+	tag        inputTag
+	modeTag    inputTag
+	// Bounds of the editor bar in the window, for placing the color picker.
+	bounds image.Rectangle
+	hint   string
+}
+
+func (u *windowUI) handleEditBarButtons(gtx layout.Context) {
+	b := &u.editBar
+	for b.color.Clicked(gtx) {
+		u.openColorPicker(u.activeColorTarget())
+	}
+	for b.undo.Clicked(gtx) {
+		if u.commitTextEditing() {
+			u.undoEdit()
 		}
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(4))}.Layout(gtx,
+	}
+	for b.redo.Clicked(gtx) {
+		if u.commitTextEditing() {
+			u.redoEdit()
+		}
+	}
+	for b.rotate.Clicked(gtx) {
+		b.rotateOpen = !b.rotateOpen
+	}
+}
+
+// activeColorTarget makes the color button follow the active tool.
+func (u *windowUI) activeColorTarget() string {
+	switch {
+	case u.textEditing:
+		return colorTargetText
+	case u.activeTool == editor.ToolText:
+		return colorTargetTextDefault
+	case u.activeTool == editor.ToolHighlight:
+		return colorTargetHighlight
+	default:
+		return colorTargetStroke
+	}
+}
+
+// brushHint explains the Alt+right-drag gesture for the active tool.
+func (u *windowUI) brushHint() string {
+	const gesture = "Alt + 우클릭 드래그:  좌우로 굵기"
+	switch u.activeTool {
+	case editor.ToolText:
+		return ""
+	case editor.ToolHighlight:
+		return gesture + ",  위아래로 불투명도"
+	case editor.ToolMosaic:
+		return gesture + ",  위아래로 블록 크기"
+	default:
+		return gesture
+	}
+}
+
+func (u *windowUI) brushWidth() int {
+	switch u.activeTool {
+	case editor.ToolHighlight:
+		return u.appConfig.HighlighterWidth
+	case editor.ToolMosaic:
+		return u.appConfig.MosaicWidth
+	default:
+		return u.appConfig.StrokeWidth
+	}
+}
+
+func (u *windowUI) layoutBrushControl(gtx layout.Context) layout.Dimensions {
+	slider, _ := u.brushAdjustSliders()
+	if slider == nil {
+		return layout.Dimensions{}
+	}
+	return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(4))}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.layoutPrimaryToolbar(gtx)
+				width := gtx.Dp(unit.Dp(92))
+				gtx.Constraints = layout.Exact(image.Pt(width, gtx.Dp(unit.Dp(32))))
+				if u.showSettings {
+					// Settings shows the same slider; laying it out twice would
+					// measure drags against the wrong one.
+					return layout.Dimensions{Size: gtx.Constraints.Max}
+				}
+				before := slider.Value
+				dims := material.Slider(u.theme, slider).Layout(gtx)
+				if slider.Value != before {
+					u.applyBrushSliders()
+					u.clearMosaicHoverCache()
+					u.editBar.brushDirty = true
+				}
+				if u.editBar.brushDirty && !slider.Dragging() {
+					u.editBar.brushDirty = false
+					u.persistConfig()
+				}
+				return dims
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.layoutMarkupToolbar(gtx)
+				dims := u.barLabel(fmt.Sprintf("%dpx", u.brushWidth()), 12, barText)(gtx)
+				dims.Size.X = max(dims.Size.X, gtx.Sp(unit.Sp(38)))
+				return dims
 			}),
 		)
 	})
 }
 
-func toolbarHeight(metric unit.Metric, singleRow bool) int {
+// editBarTools returns the tool, brush, color, and history controls. Both bars
+// use it so they always look and work the same.
+func (u *windowUI) editBarTools(popoverAbove, compact bool) []layout.FlexChild {
+	b := &u.editBar
+	b.hint = ""
+	tool := func(button *widget.Clickable, kind editor.Tool) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if button.Hovered() {
+				b.hint = toolLabel(kind) + "  " + toolShortcutLabel(kind)
+			}
+			dims := barIconButton(gtx, button, toolLabel(kind)+" 단축키 "+toolShortcutLabel(kind), string(kind), u.activeTool == kind)
+			if kind == editor.ToolText {
+				u.layoutTextPopover(gtx, dims, popoverAbove)
+			}
+			return dims
+		})
+	}
+	mode := func(kind editor.Tool, button *widget.Clickable, label string) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if u.activeTool != kind {
+				return layout.Dimensions{}
+			}
+			if button.Hovered() {
+				b.hint = "그리기 방식 바꾸기  " + toolShortcutLabel(kind)
+			}
+			return u.barTextButton(gtx, button, label, "", color.NRGBA{}, barHover, barMuted)
+		})
+	}
+	children := []layout.FlexChild{
+		tool(&u.rectButton, u.shapeButtonTool()),
+		tool(&u.penButton, editor.ToolPen),
+		mode(editor.ToolPen, &u.penModeButton, penModeLabel(u.penMode)),
+		tool(&u.arrowButton, editor.ToolArrow),
+		tool(&u.mosaicButton, editor.ToolMosaic),
+		mode(editor.ToolMosaic, &u.mosaicModeButton, mosaicModeLabel(u.mosaicMode)),
+		tool(&u.highlightButton, editor.ToolHighlight),
+		mode(editor.ToolHighlight, &u.highlightModeButton, drawingModeLabel(u.highlightStraight)),
+		tool(&u.textButton, editor.ToolText),
+		layout.Rigid(barSeparator),
+	}
+	if !compact {
+		children = append(children, layout.Rigid(u.layoutBrushControl))
+	}
+	return append(children,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if u.activeTool == editor.ToolMosaic {
+				return layout.Dimensions{} // Mosaic takes its color from the image.
+			}
+			if b.color.Hovered() {
+				b.hint = colorTargetTitle(u.activeColorTarget())
+			}
+			return u.barColorButton(gtx)
+		}),
+		u.barAction(&b.undo, "실행 취소", "Ctrl+Z", "undo"),
+		u.barAction(&b.redo, "다시 실행", "Ctrl+Y", "redo"),
+		layout.Rigid(barSeparator),
+	)
+}
+
+func (u *windowUI) barAction(button *widget.Clickable, label, shortcut, glyph string) layout.FlexChild {
+	return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		if button.Hovered() {
+			u.editBar.hint = label + "  " + shortcut
+		}
+		return barIconButton(gtx, button, label, glyph, false)
+	})
+}
+
+// layoutBarPanel draws children as one floating bar at the origin place returns
+// for its size.
+func (u *windowUI) layoutBarPanel(gtx layout.Context, children []layout.FlexChild, place func(image.Point) image.Point) image.Rectangle {
+	barGTX := gtx
+	barGTX.Constraints = layout.Constraints{Max: gtx.Constraints.Max}
+	macro := op.Record(gtx.Ops)
+	dims := layout.UniformInset(unit.Dp(6)).Layout(barGTX, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(2))}.Layout(gtx, children...)
+	})
+	content := macro.Stop()
+	origin := place(dims.Size)
+	defer op.Offset(origin).Push(gtx.Ops).Pop()
+	drawPanel(gtx, dims.Size, 14)
+	// Swallow clicks between buttons so they do not start a drawing below.
+	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &u.editBar.tag)
+	pointer.CursorDefault.Add(gtx.Ops)
+	area.Pop()
+	content.Add(gtx.Ops)
+	return image.Rectangle{Min: origin, Max: origin.Add(dims.Size)}
+}
+
+// layoutEditorBar is the bar under the canvas in the editor window.
+func (u *windowUI) layoutEditorBar(gtx layout.Context) layout.Dimensions {
+	if u.controller == nil || u.controller.Mode != workflow.ModeEditing {
+		u.editBar.bounds = image.Rectangle{}
+		return layout.Dimensions{}
+	}
+	width := gtx.Constraints.Max.X
+	compact := width < gtx.Dp(unit.Dp(610))+gtx.Sp(unit.Sp(285))
+	children := append(u.editBarTools(true, compact),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if u.editBar.rotate.Hovered() {
+				u.editBar.hint = "회전·반전"
+			}
+			dims := barIconButton(gtx, &u.editBar.rotate, "회전·반전", "rotate", u.editBar.rotateOpen)
+			u.layoutTransformPopover(gtx, dims)
+			return dims
+		}),
+		layout.Rigid(barSeparator),
+		layout.Rigid(u.layoutCopyFormatButton),
+		u.barAction(&u.saveButton, "다른 이름으로 저장", "Ctrl+S", "save"),
+		layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.barTextButton(gtx, &u.copyButton, "복사", "Ctrl+C", barAccent, barAccentOver, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+		}),
+	)
+	margin := gtx.Dp(unit.Dp(8))
+	paint.FillShape(gtx.Ops, canvasBackground, clip.Rect{Max: image.Pt(width, gtx.Dp(unit.Dp(64)))}.Op())
+	bounds := u.layoutBarPanel(gtx, children, func(size image.Point) image.Point {
+		return image.Pt(max(0, (width-size.X)/2), margin/2)
+	})
+	u.editBar.bounds = bounds
+	return layout.Dimensions{Size: image.Pt(width, bounds.Max.Y+margin+margin/2)}
+}
+
+// layoutTransformPopover shows rotate and flip buttons above their bar button.
+func (u *windowUI) layoutTransformPopover(gtx layout.Context, anchor layout.Dimensions) {
+	if !u.editBar.rotateOpen {
+		return
+	}
+	outer := op.Record(gtx.Ops)
+	popoverGTX := gtx
+	popoverGTX.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(unit.Dp(560)), gtx.Dp(unit.Dp(200)))}
+	inner := op.Record(gtx.Ops)
+	dims := layout.UniformInset(unit.Dp(8)).Layout(popoverGTX, u.layoutTransformControls)
+	content := inner.Stop()
+	offset := op.Offset(image.Pt((anchor.Size.X-dims.Size.X)/2, -dims.Size.Y-gtx.Dp(unit.Dp(14)))).Push(gtx.Ops)
+	drawPanel(gtx, dims.Size, 12)
+	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &u.transformButtons)
+	area.Pop()
+	content.Add(gtx.Ops)
+	offset.Pop()
+	op.Defer(gtx.Ops, outer.Stop())
+}
+
+func (u *windowUI) layoutToolbar(gtx layout.Context) layout.Dimensions {
+	size := image.Pt(gtx.Constraints.Max.X, toolbarHeight(gtx.Metric))
+	gtx.Constraints = layout.Exact(size)
+	paint.FillShape(gtx.Ops, chromeBackground, clip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, barOutline, clip.Rect(image.Rect(0, size.Y-1, size.X, size.Y)).Op())
+	modeBackground := barHover
+	if u.showModeDropdown {
+		modeBackground = barActive
+	}
+	layout.Inset{Left: unit.Dp(12), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.barTextButton(gtx, &u.newCaptureButton, "새 캡처", u.appConfig.Hotkey, barAccent, barAccentOver, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.barTextButton(gtx, &u.captureModeButton, modeLabel(u.appConfig.CaptureMode)+"  ▾", "", modeBackground, barActive, barText)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.barTextButton(gtx, &u.loadImageButton, "이미지 열기", "", color.NRGBA{}, barHover, barText)
+			}),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return layout.Dimensions{Size: gtx.Constraints.Min}
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.layoutSwitch(gtx, &u.outputBorderButton, "외곽선", u.appConfig.OutputBorderEnabled)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.layoutSwitch(gtx, &u.autoSaveButton, "자동 저장", u.appConfig.AutoSave)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.barTextButton(gtx, &u.settingsButton, "설정", "", color.NRGBA{}, barHover, barText)
+			}),
+		)
+	})
+	return layout.Dimensions{Size: size}
+}
+
+func toolbarHeight(metric unit.Metric) int {
 	pxPerDp := metric.PxPerDp
 	if pxPerDp <= 0 {
 		pxPerDp = 1
@@ -96,215 +370,154 @@ func toolbarHeight(metric unit.Metric, singleRow bool) int {
 		pxPerSp = pxPerDp
 	}
 	dp := func(value float32) int { return int(math.Ceil(float64(value * pxPerDp))) }
-	textLine := int(math.Ceil(float64(13 * pxPerSp * 1.5)))
-	rowHeight := max(dp(48), textLine+dp(20))
-	if singleRow {
-		return rowHeight + dp(8)
+	return max(dp(52), int(math.Ceil(float64(13*pxPerSp*1.5)))+dp(24))
+}
+
+// layoutModeMenu lists the capture modes under their header button.
+func (u *windowUI) layoutModeMenu(gtx layout.Context, top int) {
+	if !u.showModeDropdown {
+		return
 	}
-	return rowHeight*2 + dp(12)
+	modes := []string{"Region", "Window", "Scroll", "Freeform", "Fullscreen"}
+	entries := make([]menuEntry, len(modes))
+	for i, mode := range modes {
+		entries[i] = menuEntry{button: &u.captureModeItems[i], label: modeLabel(mode), active: u.appConfig.CaptureMode == mode}
+	}
+	at := image.Pt(gtx.Dp(unit.Dp(12)), top+gtx.Dp(unit.Dp(6)))
+	u.layoutMenu(gtx, at, 180, entries, &u.editBar.modeTag, func() { u.showModeDropdown = false })
 }
 
-func (u *windowUI) layoutSingleRowToolbar(gtx layout.Context) layout.Dimensions {
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(6))}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.captureModeButton, modeLabel(u.appConfig.CaptureMode)+"  ▾", u.showModeDropdown).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return accentButton(u.theme, &u.newCaptureButton, "새 캡처").Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return neutralButton(u.theme, &u.loadImageButton, "이미지 열기").Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.iconToolButton(gtx, &u.rectButton, u.shapeButtonTool())
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.iconToolButton(gtx, &u.penButton, editor.ToolPen) }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if u.activeTool != editor.ToolPen {
-				return layout.Dimensions{}
-			}
-			return toggleButton(u.theme, &u.penModeButton, penModeLabel(u.penMode), u.penMode != editor.PenModeStraight).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.iconToolButton(gtx, &u.arrowButton, editor.ToolArrow)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.iconToolButton(gtx, &u.mosaicButton, editor.ToolMosaic)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if u.activeTool != editor.ToolMosaic {
-				return layout.Dimensions{}
-			}
-			return toggleButton(u.theme, &u.mosaicModeButton, mosaicModeLabel(u.mosaicMode), u.mosaicMode != editor.MosaicModeStraight).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.iconToolButton(gtx, &u.highlightButton, editor.ToolHighlight)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if u.activeTool != editor.ToolHighlight {
-				return layout.Dimensions{}
-			}
-			return toggleButton(u.theme, &u.highlightModeButton, drawingModeLabel(u.highlightStraight), u.highlightStraight).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.layoutTextToolButton(gtx)
-		}),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.outputBorderButton, "외곽선 "+onOff(u.appConfig.OutputBorderEnabled), u.appConfig.OutputBorderEnabled).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.autoSaveButton, "자동 저장 "+onOff(u.appConfig.AutoSave), u.appConfig.AutoSave).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.layoutCopyButton(gtx) }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.layoutCopyFormatButton(gtx) }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.layoutSaveButton(gtx) }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.settingsButton, "설정", u.showSettings).Layout(gtx)
-		}),
-	)
+type menuEntry struct {
+	button          *widget.Clickable
+	label, shortcut string
+	active          bool
 }
 
-func (u *windowUI) layoutPrimaryToolbar(gtx layout.Context) layout.Dimensions {
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.captureModeButton, modeLabel(u.appConfig.CaptureMode)+"  ▾", u.showModeDropdown).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return accentButton(u.theme, &u.newCaptureButton, "새 캡처").Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return neutralButton(u.theme, &u.loadImageButton, "이미지 열기").Layout(gtx)
-		}),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.layoutCopyButton(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.layoutCopyFormatButton(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.layoutSaveButton(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.settingsButton, "설정", u.showSettings).Layout(gtx)
-		}),
-	)
-}
-
-func (u *windowUI) layoutCopyButton(gtx layout.Context) layout.Dimensions {
-	editing := u.controller != nil && u.controller.Mode == workflow.ModeEditing
-	return enabledWidget(gtx, editing, func(gtx layout.Context) layout.Dimensions {
-		style := neutralButton(u.theme, &u.copyButton, "복사")
-		if !editing {
-			style = disabledButton(u.theme, &u.copyButton, "복사")
+// layoutMenu draws a popup menu near at. A press anywhere else dismisses it.
+func (u *windowUI) layoutMenu(gtx layout.Context, at image.Point, width unit.Sp, entries []menuEntry, dismissTag event.Tag, dismiss func()) {
+	window := gtx.Constraints.Max
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: dismissTag, Kinds: pointer.Press})
+		if !ok {
+			break
 		}
-		return style.Layout(gtx)
+		if pe, ok := ev.(pointer.Event); ok && pe.Kind == pointer.Press {
+			dismiss()
+		}
+	}
+	outside := clip.Rect{Max: window}.Push(gtx.Ops)
+	event.Op(gtx.Ops, dismissTag)
+	pointer.CursorDefault.Add(gtx.Ops)
+	outside.Pop()
+
+	menuGTX := gtx
+	menuWidth := min(gtx.Sp(width), window.X)
+	menuGTX.Constraints = layout.Constraints{Min: image.Pt(menuWidth, 0), Max: image.Pt(menuWidth, window.Y)}
+	macro := op.Record(gtx.Ops)
+	dims := layout.UniformInset(unit.Dp(6)).Layout(menuGTX, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, u.menuItems(entries)...)
+	})
+	call := macro.Stop()
+	at = image.Pt(max(0, min(at.X, window.X-dims.Size.X)), max(0, min(at.Y, window.Y-dims.Size.Y)))
+	defer op.Offset(at).Push(gtx.Ops).Pop()
+	drawPanel(gtx, dims.Size, 12)
+	call.Add(gtx.Ops)
+}
+
+func (u *windowUI) menuItems(entries []menuEntry) []layout.FlexChild {
+	children := make([]layout.FlexChild, len(entries))
+	for i, entry := range entries {
+		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return entry.button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				semantic.Button.Add(gtx.Ops)
+				semantic.SelectedOp(entry.active).Add(gtx.Ops)
+				size := image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(unit.Dp(34)), gtx.Sp(unit.Sp(26))))
+				if entry.active {
+					fillRounded(gtx.Ops, size, gtx.Dp(unit.Dp(8)), barActive)
+				} else if entry.button.Hovered() {
+					fillRounded(gtx.Ops, size, gtx.Dp(unit.Dp(8)), barHover)
+				}
+				gtx.Constraints = layout.Exact(size)
+				return layout.Inset{Left: unit.Dp(10), Right: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(gtx,
+						layout.Rigid(u.barLabel(entry.label, 13, barText)),
+						layout.Rigid(u.barLabel(entry.shortcut, 11, barMuted)),
+					)
+				})
+			})
+		})
+	}
+	return children
+}
+
+// layoutSwitch is an on/off control with its label.
+func (u *windowUI) layoutSwitch(gtx layout.Context, button *widget.Clickable, label string, on bool) layout.Dimensions {
+	gtx.Constraints.Min = image.Point{}
+	return button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		semantic.Switch.Add(gtx.Ops)
+		semantic.LabelOp(label).Add(gtx.Ops)
+		semantic.SelectedOp(on).Add(gtx.Ops)
+		macro := op.Record(gtx.Ops)
+		dims := layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(9), Right: unit.Dp(9)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return drawSwitch(gtx, on) }),
+				layout.Rigid(u.barLabel(label, 13, barText)),
+			)
+		})
+		call := macro.Stop()
+		if button.Hovered() {
+			fillRounded(gtx.Ops, dims.Size, gtx.Dp(unit.Dp(9)), barHover)
+		}
+		call.Add(gtx.Ops)
+		return dims
 	})
 }
 
-func (u *windowUI) layoutSaveButton(gtx layout.Context) layout.Dimensions {
-	editing := u.controller != nil && u.controller.Mode == workflow.ModeEditing
-	return enabledWidget(gtx, editing, func(gtx layout.Context) layout.Dimensions {
-		style := neutralButton(u.theme, &u.saveButton, "저장")
-		if !editing {
-			style = disabledButton(u.theme, &u.saveButton, "저장")
-		}
-		return style.Layout(gtx)
-	})
-}
-
-func (u *windowUI) layoutMarkupToolbar(gtx layout.Context) layout.Dimensions {
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(7))}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Right: unit.Dp(3)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				label := material.Body2(u.theme, "마크업")
-				label.TextSize = unit.Sp(12)
-				label.Color = color.NRGBA{R: 160, G: 160, B: 170, A: 255}
-				return label.Layout(gtx)
-			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.iconToolButton(gtx, &u.rectButton, u.shapeButtonTool())
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.iconToolButton(gtx, &u.penButton, editor.ToolPen) }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if u.activeTool != editor.ToolPen {
-				return layout.Dimensions{}
-			}
-			return toggleButton(u.theme, &u.penModeButton, penModeLabel(u.penMode), u.penMode != editor.PenModeStraight).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.iconToolButton(gtx, &u.arrowButton, editor.ToolArrow)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.iconToolButton(gtx, &u.mosaicButton, editor.ToolMosaic)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if u.activeTool != editor.ToolMosaic {
-				return layout.Dimensions{}
-			}
-			return toggleButton(u.theme, &u.mosaicModeButton, mosaicModeLabel(u.mosaicMode), u.mosaicMode != editor.MosaicModeStraight).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.iconToolButton(gtx, &u.highlightButton, editor.ToolHighlight)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if u.activeTool != editor.ToolHighlight {
-				return layout.Dimensions{}
-			}
-			return toggleButton(u.theme, &u.highlightModeButton, drawingModeLabel(u.highlightStraight), u.highlightStraight).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.layoutTextToolButton(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layoutStatusPill(gtx, u.theme, u.activeToolLabel())
-			})
-		}),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.outputBorderButton, "결과 외곽선 "+onOff(u.appConfig.OutputBorderEnabled), u.appConfig.OutputBorderEnabled).Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return toggleButton(u.theme, &u.autoSaveButton, "자동 저장 "+onOff(u.appConfig.AutoSave), u.appConfig.AutoSave).Layout(gtx)
-		}),
-	)
+func drawSwitch(gtx layout.Context, on bool) layout.Dimensions {
+	size := image.Pt(gtx.Dp(unit.Dp(30)), gtx.Dp(unit.Dp(18)))
+	track, knob := barActive, barMuted
+	inset := gtx.Dp(unit.Dp(3))
+	side := size.Y - 2*inset
+	x := inset
+	if on {
+		track, knob = barAccent, color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+		x = size.X - inset - side
+	}
+	fillRounded(gtx.Ops, size, size.Y/2, track)
+	paint.FillShape(gtx.Ops, knob, clip.Ellipse(image.Rect(x, inset, x+side, inset+side)).Op(gtx.Ops))
+	return layout.Dimensions{Size: size}
 }
 
 func (u *windowUI) layoutStatusBar(gtx layout.Context) layout.Dimensions {
-	height := statusBarHeight(gtx.Metric)
-	gtx.Constraints.Min.Y = height
-	gtx.Constraints.Max.Y = height
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 20, G: 20, B: 24, A: 252}, clip.Rect{Max: gtx.Constraints.Max}.Op())
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 16}, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, 1)}.Op())
-	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(10))}.Layout(gtx,
+	size := image.Pt(gtx.Constraints.Max.X, statusBarHeight(gtx.Metric))
+	gtx.Constraints = layout.Exact(size)
+	paint.FillShape(gtx.Ops, chromeBackground, clip.Rect{Max: size}.Op())
+	right := ""
+	if u.controller != nil && u.controller.Mode == workflow.ModeEditing {
+		right = fmt.Sprintf("%.0f%%  ·  Ctrl+휠 확대  ·  가운데 버튼 이동", u.canvasZoom*100)
+		if hint := u.brushHint(); hint != "" {
+			right = hint + "  ·  " + right
+		}
+		if u.editBar.hint != "" {
+			right = u.editBar.hint
+		}
+	}
+	layout.Inset{Left: unit.Dp(14), Right: unit.Dp(14)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(9))}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				dot := gtx.Dp(unit.Dp(7))
-				paint.FillShape(gtx.Ops, statusIndicatorColor(u.status), clip.RRect{Rect: image.Rect(0, 0, dot, dot), SE: dot, SW: dot, NW: dot, NE: dot}.Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, statusIndicatorColor(u.status), clip.Ellipse(image.Rect(0, 0, dot, dot)).Op(gtx.Ops))
 				return layout.Dimensions{Size: image.Pt(dot, dot)}
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				label := material.Body2(u.theme, u.status)
-				label.TextSize = unit.Sp(12)
-				label.MaxLines = 1
-				label.Color = color.NRGBA{R: 205, G: 205, B: 214, A: 255}
-				return label.Layout(gtx)
+				dims := u.barLabel(u.status, 12, barText)(gtx)
+				dims.Size.X = gtx.Constraints.Max.X
+				return dims
 			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				text := u.appConfig.Hotkey + "  " + u.hotkeyActionValueLabel()
-				if u.controller != nil && u.controller.Mode == workflow.ModeEditing {
-					text = fmt.Sprintf("%s  ·  %.0f%%  ·  Ctrl+휠 확대  ·  가운데 드래그 이동  ·  Alt+우클릭 드래그 브러시 조절", u.activeToolLabel(), u.canvasZoom*100)
-				}
-				label := material.Body2(u.theme, text)
-				label.TextSize = unit.Sp(11)
-				label.Color = color.NRGBA{R: 126, G: 126, B: 138, A: 255}
-				return label.Layout(gtx)
-			}),
+			layout.Rigid(u.barLabel(right, 11, barMuted)),
 		)
 	})
+	return layout.Dimensions{Size: size}
 }
 
 func statusBarHeight(metric unit.Metric) int {
@@ -316,7 +529,7 @@ func statusBarHeight(metric unit.Metric) int {
 	if pxPerSp <= 0 {
 		pxPerSp = pxPerDp
 	}
-	return max(int(math.Ceil(float64(36*pxPerDp))), int(math.Ceil(float64(12*pxPerSp*1.5)))+int(math.Ceil(float64(14*pxPerDp))))
+	return max(int(math.Ceil(float64(32*pxPerDp))), int(math.Ceil(float64(12*pxPerSp*1.5)))+int(math.Ceil(float64(12*pxPerDp))))
 }
 
 func statusIndicatorColor(status string) color.NRGBA {
@@ -327,51 +540,6 @@ func statusIndicatorColor(status string) color.NRGBA {
 		return color.NRGBA{R: 255, G: 214, B: 10, A: 255}
 	}
 	return color.NRGBA{R: 48, G: 209, B: 88, A: 255}
-}
-
-func (u *windowUI) iconToolButton(gtx layout.Context, button *widget.Clickable, tool editor.Tool) layout.Dimensions {
-	active := u.activeTool == tool
-	size := image.Pt(gtx.Dp(unit.Dp(44)), gtx.Dp(unit.Dp(44)))
-	gtx.Constraints.Min = size
-	gtx.Constraints.Max = size
-	return button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		semantic.Button.Add(gtx.Ops)
-		shortcut := toolShortcutLabel(tool)
-		semantic.LabelOp(toolLabel(tool) + " 단축키 " + shortcut).Add(gtx.Ops)
-		semantic.SelectedOp(active).Add(gtx.Ops)
-		bg := color.NRGBA{R: 48, G: 48, B: 54, A: 255}
-		fg := color.NRGBA{R: 235, G: 235, B: 240, A: 255}
-		if button.Hovered() {
-			bg = color.NRGBA{R: 60, G: 60, B: 68, A: 255}
-		}
-		if button.Pressed() {
-			bg = color.NRGBA{R: 72, G: 72, B: 82, A: 255}
-		}
-		if active {
-			bg = color.NRGBA{R: 10, G: 132, B: 255, A: 255}
-			fg = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
-			if tool == editor.ToolHighlight {
-				if u.highlightStraight {
-					bg = color.NRGBA{R: 14, G: 165, B: 233, A: 255}
-				} else {
-					bg = color.NRGBA{R: 250, G: 204, B: 21, A: 255}
-				}
-			}
-			if tool == editor.ToolMosaic {
-				bg = color.NRGBA{R: 99, G: 102, B: 241, A: 255}
-			}
-		}
-		inset := 0
-		if button.Pressed() {
-			inset = 2
-		}
-		paint.FillShape(gtx.Ops, bg, clip.RRect{Rect: image.Rect(inset, inset, size.X-inset, size.Y-inset), SE: 11, SW: 11, NW: 11, NE: 11}.Op(gtx.Ops))
-		iconOffset := op.Offset(image.Pt(0, -3)).Push(gtx.Ops)
-		drawToolIcon(gtx.Ops, tool, size, fg)
-		iconOffset.Pop()
-		drawToolShortcutLabel(gtx, u.theme, shortcut, size, fg)
-		return layout.Dimensions{Size: size}
-	})
 }
 
 func onOff(enabled bool) string {

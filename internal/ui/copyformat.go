@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"math"
 
-	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -203,8 +202,14 @@ func (u *windowUI) closeCopyFormatDetails() {
 
 func (u *windowUI) layoutCopyFormatButton(gtx layout.Context) layout.Dimensions {
 	s := &u.copyFormat
-	style := toggleButton(u.theme, &s.button, copyFormatButtonLabel(u.appConfig), s.menuOpen)
-	dims := style.Layout(gtx)
+	background := color.NRGBA{}
+	if s.menuOpen {
+		background = barActive
+	}
+	if s.button.Hovered() {
+		u.editBar.hint = "복사 형식"
+	}
+	dims := u.barTextButton(gtx, &s.button, copyFormatButtonLabel(u.appConfig), "", background, barHover, barText)
 	if !s.menuOpen {
 		return dims
 	}
@@ -217,7 +222,7 @@ func (u *windowUI) layoutCopyFormatButton(gtx layout.Context) layout.Dimensions 
 	menuRecording := op.Record(gtx.Ops)
 	menuDims := u.layoutCopyFormatMenu(menuGTX)
 	menuCall := menuRecording.Stop()
-	offset := op.Offset(image.Pt(dims.Size.X-menuDims.Size.X, dims.Size.Y+gtx.Dp(unit.Dp(8)))).Push(gtx.Ops)
+	offset := op.Offset(image.Pt(dims.Size.X-menuDims.Size.X, -menuDims.Size.Y-gtx.Dp(unit.Dp(14)))).Push(gtx.Ops)
 	u.paintCopyFormatMenuBackground(gtx, menuDims.Size)
 	menuCall.Add(gtx.Ops)
 	offset.Pop()
@@ -226,18 +231,7 @@ func (u *windowUI) layoutCopyFormatButton(gtx layout.Context) layout.Dimensions 
 }
 
 func (u *windowUI) paintCopyFormatMenuBackground(gtx layout.Context, size image.Point) {
-	background := color.NRGBA{R: 30, G: 30, B: 36, A: 252}
-	notchX := float32(size.X - gtx.Dp(unit.Dp(28)))
-	var notch clip.Path
-	notch.Begin(gtx.Ops)
-	notch.MoveTo(f32.Pt(notchX-7, 0))
-	notch.LineTo(f32.Pt(notchX, -7))
-	notch.LineTo(f32.Pt(notchX+7, 0))
-	notch.Close()
-	paint.FillShape(gtx.Ops, background, clip.Outline{Path: notch.End()}.Op())
-	paint.FillShape(gtx.Ops, background, clip.RRect{Rect: image.Rectangle{Max: size}, SE: 12, SW: 12, NW: 12, NE: 12}.Op(gtx.Ops))
-	drawIconRect(gtx.Ops, image.Rectangle{Max: size}.Inset(1), color.NRGBA{R: 255, G: 255, B: 255, A: 32}, 1)
-
+	drawPanel(gtx, size, 12)
 	block := clip.Rect{Max: size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &u.copyFormat.menuBlockTag)
 	block.Pop()
@@ -251,13 +245,7 @@ func (u *windowUI) paintCopyFormatMenuBackground(gtx layout.Context, size image.
 func (u *windowUI) layoutCopyFormatMenu(gtx layout.Context) layout.Dimensions {
 	s := &u.copyFormat
 	item := func(clickable *widget.Clickable, label string, active bool) layout.FlexChild {
-		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			style := toggleButton(u.theme, clickable, label, active)
-			style.TextSize = unit.Sp(12)
-			style.Inset = layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(12), Right: unit.Dp(12)}
-			return style.Layout(gtx)
-		})
+		return u.menuItems([]menuEntry{{button: clickable, label: label, active: active}})[0]
 	}
 	caption := func(text string, c color.NRGBA) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -288,7 +276,7 @@ func (u *windowUI) layoutCopyFormatMenu(gtx layout.Context) layout.Dimensions {
 			}),
 			item(&s.detailsItem, "세부 설정…", false),
 		)
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(4))}.Layout(gtx, children...)
+		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(2))}.Layout(gtx, children...)
 	})
 }
 
@@ -337,9 +325,7 @@ func (u *windowUI) layoutCopyFormatDetailsModal(gtx layout.Context) {
 	call := recording.Stop()
 
 	defer op.Offset(image.Pt((size.X-dims.Size.X)/2, (size.Y-dims.Size.Y)/2)).Push(gtx.Ops).Pop()
-	card := image.Rectangle{Max: dims.Size}
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 30, G: 30, B: 36, A: 255}, clip.RRect{Rect: card, SE: 20, SW: 20, NW: 20, NE: 20}.Op(gtx.Ops))
-	drawIconRect(gtx.Ops, card.Inset(1), color.NRGBA{R: 255, G: 255, B: 255, A: 30}, 1)
+	drawPanel(gtx, dims.Size, 18)
 	call.Add(gtx.Ops)
 
 	if s.dirty && !s.qualitySlider.Dragging() && !s.scaleSlider.Dragging() {
@@ -382,7 +368,7 @@ func (u *windowUI) layoutCopyFormatDetails(gtx layout.Context) layout.Dimensions
 					return label.Layout(gtx)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return neutralButton(u.theme, &s.closeButton, "닫기").Layout(gtx)
+					return barIconButton(gtx, &s.closeButton, "닫기", "close", false)
 				}),
 			)
 		}),

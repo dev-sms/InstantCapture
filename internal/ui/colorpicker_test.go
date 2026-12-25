@@ -96,3 +96,16 @@ func TestBackdropDimMatchesSelectionOverlay(t *testing.T) {
 		t.Fatal("window mode should be darker than region mode")
 	}
 }
+
+func TestHighlighterColorKeepsOpacity(t *testing.T) {
+	u := &windowUI{controller: workflow.NewController(nil), activeTool: editor.ToolHighlight, appConfig: config.Config{HighlighterAlpha: 120, HighlighterWidth: 10}, saveConfig: func(config.Config) error { return nil }}
+	u.applyStrokeStyle()
+	if got := u.controller.HighlighterStyle.ColorRGBA; got != ([4]uint8{250, 204, 21, 120}) {
+		t.Fatalf("default highlighter = %v", got)
+	}
+	u.openColorPicker(u.activeColorTarget())
+	u.pickColor([4]uint8{34, 211, 238, 255}, true)
+	if got := u.controller.HighlighterStyle.ColorRGBA; got != ([4]uint8{34, 211, 238, 120}) {
+		t.Fatalf("picked highlighter = %v", got)
+	}
+}

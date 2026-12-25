@@ -652,7 +652,7 @@ func (u *windowUI) filmstripWidth(gtx layout.Context) int {
 
 func (u *windowUI) layoutFilmstrip(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 23, G: 23, B: 27, A: 252}, clip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, chromeBackground, clip.Rect{Max: size}.Op())
 	paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 18}, clip.Rect{Max: image.Pt(1, size.Y)}.Op())
 	contentWidth := size.X - gtx.Dp(unit.Dp(filmstripCollapsedWidth))
 	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
@@ -690,12 +690,12 @@ func (u *windowUI) layoutFilmstripRail(gtx layout.Context) layout.Dimensions {
 			arrow = "›"
 		}
 		semantic.LabelOp(label).Add(gtx.Ops)
-		bg := color.NRGBA{R: 31, G: 31, B: 36, A: 255}
+		bg := chromeBackground
 		if u.filmstrip.toggle.Hovered() {
-			bg = color.NRGBA{R: 45, G: 45, B: 52, A: 255}
+			bg = barHover
 		}
 		if u.filmstrip.toggle.Pressed() {
-			bg = color.NRGBA{R: 56, G: 56, B: 64, A: 255}
+			bg = barActive
 		}
 		paint.FillShape(gtx.Ops, bg, clip.Rect{Max: fullSize}.Op())
 		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -820,16 +820,17 @@ func (u *windowUI) layoutFilmstripItem(gtx layout.Context, item *filmstripItem) 
 	gtx.Constraints.Max.Y = height
 	selected := samePath(u.filmstrip.selected, item.file.key.Path)
 	card := image.Rectangle{Max: gtx.Constraints.Max}
-	bg := color.NRGBA{R: 35, G: 35, B: 41, A: 255}
+	bg := cardBackground
 	if item.click.Hovered() {
-		bg = color.NRGBA{R: 44, G: 44, B: 52, A: 255}
+		bg = barHover
 	}
 	if item.click.Pressed() {
-		bg = color.NRGBA{R: 52, G: 52, B: 61, A: 255}
+		bg = barActive
 	}
 	paint.FillShape(gtx.Ops, bg, clip.RRect{Rect: card, SE: 12, SW: 12, NW: 12, NE: 12}.Op(gtx.Ops))
 	if selected {
-		drawIconRect(gtx.Ops, image.Rect(1, 1, card.Max.X-1, card.Max.Y-1), color.NRGBA{R: 10, G: 132, B: 255, A: 255}, 2)
+		path := clip.UniformRRect(card.Inset(1), 11).Path(gtx.Ops)
+		paint.FillShape(gtx.Ops, barAccent, clip.Stroke{Path: path, Width: 2}.Op())
 	}
 	return layout.Inset{Top: unit.Dp(7), Bottom: unit.Dp(7), Left: unit.Dp(7), Right: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Horizontal, Gap: gtx.Dp(unit.Dp(4))}.Layout(gtx,
@@ -886,7 +887,7 @@ func (u *windowUI) layoutFilmstripRecycleButton(gtx layout.Context, item *filmst
 			semantic.Button.Add(gtx.Ops)
 			semantic.LabelOp("휴지통으로 이동: " + item.file.name).Add(gtx.Ops)
 			semantic.EnabledOp(enabled).Add(gtx.Ops)
-			bg := color.NRGBA{R: 45, G: 45, B: 52, A: 255}
+			bg := barHover
 			fg := color.NRGBA{R: 180, G: 180, B: 192, A: 255}
 			if item.recycle.Hovered() && enabled {
 				bg = color.NRGBA{R: 92, G: 42, B: 44, A: 255}
@@ -911,7 +912,7 @@ func drawRecycleIcon(ops *op.Ops, size image.Point, c color.NRGBA) {
 
 func (u *windowUI) layoutThumbnail(gtx layout.Context, key thumbnailKey) layout.Dimensions {
 	defer clip.RRect{Rect: image.Rectangle{Max: gtx.Constraints.Max}, SE: 8, SW: 8, NW: 8, NE: 8}.Push(gtx.Ops).Pop()
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 19, G: 19, B: 23, A: 255}, clip.Rect{Max: gtx.Constraints.Max}.Op())
+	paint.FillShape(gtx.Ops, canvasBackground, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	u.filmstrip.setListThumbnailBounds(gtx.Constraints.Max)
 	if entry, ok := u.filmstrip.cache.get(key); ok {
 		img := widget.Image{Src: entry.op, Fit: widget.Contain, Position: layout.Center, Scale: 1}
@@ -965,7 +966,7 @@ func (u *windowUI) layoutFilmstripHoverPreview(gtx layout.Context) {
 	defer op.Offset(image.Pt(x, y)).Push(gtx.Ops).Pop()
 	shadow := image.Rect(0, gtx.Dp(unit.Dp(5)), cardSize.X, cardSize.Y+gtx.Dp(unit.Dp(5)))
 	paint.FillShape(gtx.Ops, color.NRGBA{R: 0, G: 0, B: 0, A: 120}, clip.RRect{Rect: shadow, SE: 16, SW: 16, NW: 16, NE: 16}.Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 35, G: 35, B: 41, A: 255}, clip.RRect{Rect: image.Rectangle{Max: cardSize}, SE: 14, SW: 14, NW: 14, NE: 14}.Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, barBackground, clip.RRect{Rect: image.Rectangle{Max: cardSize}, SE: 14, SW: 14, NW: 14, NE: 14}.Op(gtx.Ops))
 	imageOffset := op.Offset(image.Pt(frame, frame)).Push(gtx.Ops)
 	imageClip := clip.RRect{Rect: image.Rectangle{Max: previewSize}, SE: 9, SW: 9, NW: 9, NE: 9}.Push(gtx.Ops)
 	previewContext := gtx
