@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>즉석 편집 시안</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:14px "Segoe UI Variable","Malgun Gothic",sans-serif;background:#0b0c0f;color:#e9eaee;padding:28px 32px}
+h2{font-size:17px;font-weight:600;margin-bottom:4px}
+p{color:#a2a6b1;margin-bottom:12px}
+section{margin-bottom:34px}
+.screen{position:relative;width:1200px;height:470px;border-radius:12px;overflow:hidden;background:#dfe5ee}
+.page{position:absolute;inset:0;padding:74px 290px;color:#1d2433;background:linear-gradient(135deg,#e9eef7,#cfdaeb)}
+.page .card{background:#fff;border-radius:10px;padding:18px 22px;margin-bottom:14px;width:760px}
+.page b{display:block;font-size:17px;margin-bottom:6px}
+.veil{position:absolute;inset:0;background:rgba(10,12,18,.38);backdrop-filter:blur(7px)}
+.sel{position:absolute;left:250px;top:62px;width:620px;height:250px;overflow:hidden;box-shadow:0 0 0 2px #fff,0 14px 44px rgba(0,0,0,.45)}
+.sel .page{left:-250px;top:-62px;width:1200px;height:470px;right:auto;bottom:auto}
+.ink{position:absolute;left:36px;top:92px;width:210px;height:52px;border:3px solid #ff4d4f;border-radius:4px}
+.size{position:absolute;left:250px;top:34px;background:rgba(18,20,27,.85);border-radius:6px;padding:2px 8px;font-size:12px}
+.bar{position:absolute;display:flex;align-items:center;gap:2px;padding:6px;border-radius:14px;background:rgba(27,29,37,.94);border:1px solid rgba(255,255,255,.1);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.t{height:36px;min-width:36px;padding:0 9px;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+.t svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.on{background:rgba(255,255,255,.14)}
+.go{background:#3b82f6;color:#fff;font-weight:600;padding:0 14px}
+.sep{width:1px;height:22px;background:rgba(255,255,255,.14);margin:0 5px}
+.dot{width:16px;height:16px;border-radius:50%;background:#ff4d4f;box-shadow:0 0 0 2px rgba(255,255,255,.8)}
+.light{background:rgba(252,252,254,.97);color:#1f2430;border-color:rgba(0,0,0,.08)}
+.light .sep{background:rgba(0,0,0,.12)}.light .on{background:rgba(0,0,0,.08)}
+.col{flex-direction:column}.col .sep{width:22px;height:1px;margin:5px 0}
+kbd{font:11px "Segoe UI";opacity:.65}
+.menu{position:absolute;width:228px;padding:6px;border-radius:12px;background:rgba(27,29,37,.97);border:1px solid rgba(255,255,255,.1);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.menu div{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px}
+.menu div:first-child{background:rgba(255,255,255,.1)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="pen" viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16z"/></symbol>
+<symbol id="rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19L19 5M10 5h9v9"/></symbol>
+<symbol id="text" viewBox="0 0 24 24"><path d="M5 6h14M12 6v13"/></symbol>
+<symbol id="hl" viewBox="0 0 24 24"><path d="M4 20h16M7 15l8-10 4 3-8 10H7z"/></symbol>
+<symbol id="mos" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 12h16M12 4v16"/></symbol>
+<symbol id="undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a6 6 0 010 12h-3"/></symbol>
+<symbol id="save" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+<symbol id="open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></symbol>
+</defs></svg>
+
+<script>
+const i=n=>`<svg><use href="#${n}"/></svg>`, t=(n,c='')=>`<div class="t ${c}">${i(n)}</div>`, sep='<div class="sep"></div>';
+const page=`<div class="page"><div class="card"><b>주간 회의 정리</b>일정과 담당자를 아래에 정리했습니다.</div><div class="card"><b>배포 일정</b>1월 8일 목요일 오후 2시<br>담당: 개발팀 / 확인: 운영팀</div><div class="card"><b>다음 할 일</b>테스트 결과 공유, 안내문 작성</div></div>`;
+const tools=t('pen')+t('rect','on')+t('arrow')+t('text')+t('hl')+t('mos');
+const screen=(ui,ink=true)=>`<div class="screen">${page}<div class="veil"></div><div class="sel">${page}${ink?'<div class="ink"></div>':''}</div><div class="size">620 × 250</div>${ui}</div>`;
+document.write(`
+<section><h2>A. 한 줄 도구막대</h2><p>선택하면 바로 아래에 모든 도구가 나옵니다. 클릭 수가 가장 적습니다.</p>
+${screen(`<div class="bar" style="left:250px;top:328px">${tools}${sep}<div class="t"><span class="dot"></span></div>${t('undo')}${sep}${t('save')}${t('open')}${t('x')}<div class="t go">${i('copy')}복사</div></div>`)}</section>
+<section><h2>B. 작은 버튼 먼저</h2><p>처음에는 복사, 편집, 저장만 보입니다. 편집을 누를 때만 A의 도구가 펼쳐집니다.</p>
+${screen(`<div class="bar light" style="left:396px;top:328px"><div class="t go">${i('copy')}복사 <kbd>Enter</kbd></div><div class="t">${i('pen')}편집 <kbd>E</kbd></div><div class="t">${i('save')}저장</div>${sep}${t('open')}${t('x')}</div>`,false)}</section>
+<section><h2>C. 옆은 도구, 아래는 완료</h2><p>그리기와 마무리를 나눠 잘못 누를 일이 적습니다. 우클릭 메뉴를 함께 표시했습니다.</p>
+${screen(`<div class="bar col" style="left:886px;top:62px">${tools}${sep}<div class="t"><span class="dot"></span></div>${t('undo')}</div><div class="bar" style="left:622px;top:328px">${t('x')}${t('save')}${t('open')}<div class="t go">${i('copy')}복사 <kbd>Enter</kbd></div></div>
+<div class="menu" style="left:300px;top:228px"><div>복사하고 닫기<kbd>Enter</kbd></div><div>저장<kbd>Ctrl+S</kbd></div><div>편집창에서 열기<kbd>Ctrl+E</kbd></div><div>이전 캡처 보기</div><div>취소<kbd>Esc</kbd></div></div>`)}</section>`);
+</script></body></html>

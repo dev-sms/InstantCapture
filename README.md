@@ -1,94 +1,99 @@
 # InstantCapture
 
-InstantCapture is a Windows screen capture and annotation tool written in Go.
+**한국어** · [English](README.en.md)
 
-> **Vibe-coded project.** Nearly all of the code and documentation was written by AI coding assistants, directed and tested by a human. It is built and tested on every change, but has not had a line-by-line human review — read the code before relying on it for anything important.
->
-> 이 프로젝트는 **바이브 코딩**으로 만들었습니다. 코드와 문서 대부분을 사람의 지시와 테스트 아래 AI 코딩 도구가 작성했고, 사람이 한 줄씩 검토하지는 않았습니다.
+Windows용 화면 캡처·편집 프로그램입니다. 구간을 고른 자리에서 바로 표시하고, 복사하고, 저장합니다.
 
-- Capture a region, window, freeform shape, full monitor, or scrolling content from a global hotkey.
-- Re-capture saved screen regions instantly, or capture straight to the clipboard without opening the editor.
-- Annotate with pen, shapes, arrows, text, highlighter, and mosaic; crop, rotate, and flip.
-- Copy the result as PNG or JPEG at a chosen quality and scale, or save it to disk; browse earlier captures in the side filmstrip.
+> 이 프로젝트는 **바이브 코딩**으로 만들었습니다. 코드와 문서 대부분을 사람의 지시와 테스트 아래 AI 코딩 도구가 작성했고, 사람이 한 줄씩 검토하지는 않았습니다. 중요한 용도로 쓰기 전에 코드를 직접 확인해 주세요.
 
-## Requirements
+## 주요 기능
 
-- Windows 10 or later, x64.
-- No installer and no network access: everything stays on your PC.
+- **캡처:** 영역, 창, 자유형, 전체 화면, 스크롤 캡처를 단축키로 시작합니다.
+- **그 자리에서 편집:** 편집창을 열지 않고 선택한 화면 위에서 바로 그리고 자릅니다.
+- **빠른 복사:** 파일을 남기지 않고 복사만 합니다. 매번 버튼으로 고르거나 모드로 켜 둘 수 있습니다.
+- **표시 도구:** 펜, 도형, 화살표, 텍스트, 형광펜, 모자이크, 자르기, 회전, 반전을 지원합니다.
+- **복사 형식:** PNG나 JPEG를 원하는 화질과 크기로 복사해 문서 용량을 줄일 수 있습니다.
+- **다시 캡처:** 자주 쓰는 화면 좌표를 기억해 두고 바로 캡처합니다.
 
-## Getting started
+## 설치
 
-1. Download `InstantCapture-<version>-windows-x64.zip` from the releases page and extract it to a folder you can write to (for example under `Documents`, not `Program Files`). Settings are stored as `config.json` next to the executable.
-2. Keep `instantcapture-window-helper.exe` next to `instantcapture.exe`; window and scroll capture use it.
-3. Run `instantcapture.exe`. Windows SmartScreen may warn because the binaries are not code-signed; choose **More info → Run anyway** if you trust the download. The `.sha256` file next to each release zip lets you verify it.
+Windows 10 이상(x64)이 필요합니다.
 
-## Privacy
+1. [릴리스 페이지](https://github.com/dev-sms/InstantCapture/releases)에서 `InstantCapture-<버전>-windows-x64.zip`을 받습니다.
+2. `문서` 폴더처럼 쓰기 가능한 곳에 압축을 풉니다. 설정이 실행 파일 옆에 저장되므로 `Program Files`는 피해 주세요.
+3. `instantcapture.exe`를 실행합니다. 창 캡처와 스크롤 캡처에 필요하니 `instantcapture-window-helper.exe`를 같은 폴더에 두세요.
 
-InstantCapture makes no network connections. Captures go to the clipboard and, when auto-save is on, to the configured folder (default `Pictures\Screenshots`). `config.json` holds your save folder and saved screen regions; do not share it if those are private.
+코드 서명이 없어 SmartScreen이나 보안 프로그램이 경고할 수 있습니다. 받은 파일을 신뢰한다면 **추가 정보 → 실행**을 누르세요. 함께 올린 `.sha256` 파일로 내려받은 파일이 원본과 같은지 확인할 수 있습니다.
 
-## Capture flow
+## 사용 방법
 
-1. Run the app.
-2. Press the capture hotkey (default `Ctrl+Shift+C`) or click `New Capture`.
-3. InstantCapture captures the virtual screen and opens a borderless fullscreen selection overlay.
-4. Drag a rectangle in the overlay to crop the target region, or press `Esc` to cancel.
-5. Draw with the straight/free/rectangle-fill pen, rectangle, arrow, highlighter, or straight/free/rectangle mosaic tool in the editor window.
-6. Click `Copy PNG` / `Save PNG`, or press `Ctrl+C` / `Ctrl+S`.
+1. 단축키(기본 `Ctrl+Shift+C`)를 누르고 구간을 드래그합니다. 캡처는 바로 클립보드에 복사됩니다.
+2. 필요하면 나타난 도구막대로 표시를 하거나 테두리를 끌어 자릅니다.
+3. 아래 방법으로 끝냅니다.
 
-The dropdown next to the copy button picks the clipboard format: PNG at full or half size, or JPEG at high or normal quality. `세부 설정…` at the bottom of the dropdown opens a dialog for exact JPEG quality (30–100) and scale (10–100%). The copy puts the encoded PNG/JPEG on the clipboard along with a bitmap fallback, so Office apps such as PowerPoint embed the file as-is instead of converting it, and choosing JPEG or a smaller scale keeps documents small. This setting does not change the format of saved files.
+| 동작 | 단축키 | 복사 | 파일 저장 |
+|---|---|---|---|
+| `복사·저장` | `Enter`, `Ctrl+C`, 캡처 바깥 클릭 | 예 | 자동 저장이 켜져 있을 때 |
+| `복사만` | `Shift+Enter` | 예 | 아니요 |
+| 복사하고 저장 | `Ctrl+S` | 예 | 예 |
+| 편집창에서 열기 | `Ctrl+E` | 예 | 자동 저장이 켜져 있으면 원본 저장 |
+| 저장하지 않고 닫기 | `Esc` (편집했다면 두 번) | 처음 복사한 원본만 | 아니요 |
 
-In Scroll mode, drag the viewport region to include. InstantCapture then controls one wheel step at a time, captures only after the content settles, stops at the detected end, and restores the original scroll position before stitching.
+- 저장 파일에는 편집한 내용이 들어갑니다. 다른 창으로 전환해도 `Enter`처럼 끝납니다.
+- 구간을 고르기 **전에** 우클릭하면 편집창이 열리고, `Esc`를 누르면 취소합니다.
+- 구간을 고른 **뒤에** 우클릭하면 이전 캡처 보기와 빠른 복사 모드 등의 메뉴가 나옵니다.
+- 편집창에서 작업하던 이미지는 새로 캡처해도 그대로 남습니다. 새 캡처를 편집창에서 열 때만 바뀝니다.
 
-Saved files are written to the configured save folder as `InstantCapture_YYYYMMDD_HHMMSS.png`. By default this is the user's `Pictures\Screenshots` folder.
+### 빠른 복사 모드
 
-On Windows, InstantCapture first tries a native Win32 topmost layered overlay window. If native overlay initialization fails, it falls back to the Gio borderless fullscreen overlay.
+구간을 고르면 편집 화면 없이 복사만 하고 끝냅니다. 파일은 남기지 않습니다. 트레이 메뉴, 설정, 우클릭 메뉴에서 켤 수 있습니다.
 
-## 브러시 빠른 조절
+### 스크롤 캡처
 
-- 캔버스에서 `Alt`+오른쪽 버튼을 누른 채 드래그합니다. 좌우는 굵기, 위아래는 형광펜 불투명도 또는 모자이크 블록 크기를 바꿉니다. 펜·도형은 굵기만 조절합니다.
-- 브러시 미리보기는 누른 위치에 고정되고, 마우스를 놓으면 설정에 저장합니다.
+이어서 캡처할 영역을 창 안에서 드래그하면 자동으로 내려가며 이어 붙이고, 끝나면 원래 위치로 돌아갑니다. 도중에 `Esc`를 누르면 취소합니다. 결과는 화면보다 길어서 편집창에서 열립니다.
 
-## 이미지 회전·반전
+## 편집
 
-- 이미지 테두리 상단 중앙 크롭 핸들 위의 `↻`에 마우스를 올리면 회전 안내와 강조 표시가 나타납니다. 이미지가 캔버스 상단에 붙으면 회전 핸들은 테두리 바로 안쪽에 표시됩니다. 기존 사각 크롭 핸들은 그대로 자르기에 사용합니다.
-- `↻`를 왼쪽 버튼으로 드래그하면 이미지 중심을 기준으로 1° 단위로 회전하며 상태 표시줄에 각도가 나옵니다. 드래그 중에는 현재 크롭과 주석의 합성 미리보기를 보여주며, 마우스를 놓으면 확정합니다.
-- 하단 회전·반전 UI에서 `시계 방향`/`반시계 방향`을 전환하고 `90°`, `180°`, `270°`를 선택하거나 `좌우 반전`, `상하 반전`을 누릅니다.
-- **변환은 현재 크롭 안의 원본과 모든 주석(텍스트·모자이크 포함)을 하나의 이미지로 합칩니다.** 변환 후 이전 주석을 개별 수정하거나 이전 크롭 밖을 다시 펼치려면 `Ctrl+Z`로 변환을 취소하세요. 한 번의 드래그/버튼 적용은 undo 한 단계이고 `Ctrl+Y` 또는 `Ctrl+Shift+Z`로 다시 적용할 수 있습니다.
-- 출력 외곽선은 이미지에 굽지 않고 기존 설정대로 변환 결과의 직사각형 바깥에 저장·복사 시 한 번 적용합니다. 드래그 미리보기에는 외곽선을 표시하지 않습니다.
-- 회전 중 `Esc`, 오른쪽 버튼 또는 포인터 취소는 확정 없이 회전을 취소합니다. 회전 중 `Esc`는 창을 숨기지 않습니다. 회전 중 다른 키보드 단축키와 확대·이동은 잠시 차단됩니다. 이미지 교체나 트레이 숨김도 미확정 회전을 버립니다.
-- 확정 후 캔버스 배율/이동을 초기화하며 undo 시 이전 뷰를 복원합니다. 저장·복사는 동일한 확정 결과를 사용합니다. 새 이미지로 교체하면 이전 변환 이력을 지웁니다.
-- 90° 배수와 반전은 픽셀을 정확하게 재배치합니다. 임의 각도는 투명 여백이 포함된 외접 사각형을 만들며 보간하므로 반복 적용 시 화질이 저하될 수 있습니다. 결과는 최대 64,000,000픽셀이고 큰 이미지의 확정 처리는 잠시 UI를 멈출 수 있습니다.
-- 자동 저장은 기존처럼 캡처 시점에 실행되므로 이미 저장된 캡처 원본 파일은 변하지 않습니다. 변환 후 편집 기반 이미지는 합성 결과이므로 이후 원본 렌더링 API도 이 기반 이미지를 사용합니다.
+| 도구 | 단축키 |
+|---|---|
+| 사각형 → 삼각형 → 원 | `1` |
+| 펜 | `2` |
+| 화살표 | `3` |
+| 모자이크 | `4` |
+| 형광펜 | `5` |
+| 텍스트 | `6` |
 
-## Settings
+- **그리기 방식:** 펜, 모자이크, 형광펜은 같은 단축키를 다시 누르면 직선, 자유형 등으로 바뀝니다.
+- **굵기:** 도구막대 슬라이더로 조절하거나, 캔버스에서 `Alt`를 누른 채 우클릭 드래그합니다. 좌우는 굵기, 위아래는 형광펜 불투명도나 모자이크 블록 크기입니다.
+- **색상:** 색 버튼은 현재 도구의 색을 바꿉니다. 색상판을 끌거나 `#RRGGBB`, `R,G,B` 값을 입력할 수 있고, 최근에 쓴 색도 남습니다.
+- **텍스트:** `Ctrl+Enter`로 완료하고 `Esc`로 취소합니다.
+- **되돌리기:** `Ctrl+Z`로 취소하고 `Ctrl+Y`로 다시 실행합니다.
 
-- Click `Settings` to open the centered settings modal.
-- Click the hotkey button to enter shortcut assignment mode, then press the key combination to use for capture.
-- Click `Mode` in the title toolbar to switch Region/Window/Freeform/Fullscreen capture.
-- Use `화면 좌표 추가` in Settings to add reusable regions with a green selection border. The list has no fixed slot limit; select one active region and enable `기억 좌표 사용` so the instant-capture hotkey captures it without reopening the selector.
-- Toggle `캡처 후 편집` off to keep the app hidden after capture. The result is copied to the clipboard, optionally auto-saved, and reported through a Windows tray notification without opening the editor.
-- Toggle `Minimize to tray` and `Focus-loss tray` from the settings strip.
-- Toggle `Auto save` and set a custom save folder by typing a path or using `Browse...`.
-- Use the border palette/RGB field and width slider to customize annotation style.
-- Cycle the pen mode through straight, freehand, and rectangle; rectangle mode fills the dragged area with the pen color.
-- Cycle the mosaic mode through straight, freehand, and rectangle; rectangle mode pixelates the dragged area.
-- Adjust mosaic block size and mosaic pen width from the settings modal.
-- Settings are saved as `config.json` next to `InstantCapture.exe`.
+편집창에서는 추가로 이런 일을 할 수 있습니다.
 
-## Tray behavior
+- **확대와 이동:** `Ctrl`+휠로 확대하고 가운데 버튼을 끌어 이동합니다.
+- **회전과 반전:** 도구막대의 회전 버튼을 쓰거나 이미지 위쪽의 `↻`를 끌어 1° 단위로 돌립니다. 이때 자르기와 표시가 이미지 하나로 합쳐지며, `Ctrl+Z`로 되돌릴 수 있습니다.
+- **복사 형식:** `복사` 옆 메뉴에서 PNG·JPEG, 화질, 크기를 고릅니다. 파일 저장 형식에는 영향을 주지 않습니다.
+- **이미지 열기:** 파일을 끌어다 놓거나 `Ctrl+V`로 붙여넣고, 오른쪽 목록에서 이전 캡처를 다시 엽니다.
+- **저장:** `Ctrl+S`는 다른 이름으로 저장하고, `Ctrl+Shift+S`는 열었던 파일에 덮어씁니다.
 
-- InstantCapture uses a CGO-free Win32 tray icon based on `Shell_NotifyIconW`.
-- Clicking the tray icon restores and focuses the window.
-- Minimizing the window hides it to the tray.
-- Clicking outside the window can hide it to the tray when `Focus-loss tray` is enabled. It is off by default.
-- Pressing `Esc` in the main window cancels the current canvas gesture and hides the app to the tray, except an active image rotation, which is canceled without hiding. Capture overlays continue to use `Esc` to cancel capture.
+## 설정
 
-## Development
+- **캡처 후:** 선택 화면에서 편집(기본), 편집창 열기, 창 없이 처리 중에서 고릅니다.
+- **텍스트:** 새 텍스트의 기본 글꼴, 크기, 색상을 정합니다.
+- **화면 좌표 추가:** 자주 캡처하는 영역을 저장합니다. `기억한 좌표를 바로 캡처하기`를 켜면 단축키를 누르자마자 그 영역을 캡처합니다.
+- **자동 저장:** 편집창 위쪽에서 켜고 끕니다. 새로 설치하면 켜져 있고, 기본 위치는 `사진\Screenshots`입니다.
 
-Prerequisites:
+설정은 실행 파일 옆 `config.json`에 저장됩니다. 파일을 읽을 수 없으면 `config.broken-<시각>.json`으로 보관하고 기본 설정으로 시작합니다.
 
-- Go 1.26.1 or later.
-- Visual Studio 2022 (or 2019) Build Tools with the C++ workload and a Windows 10/11 SDK, for the C++/WinRT window-capture helper. `build.cmd` finds `VsDevCmd.bat` automatically.
+## 개인정보
+
+InstantCapture는 인터넷에 연결하지 않으며, 캡처는 PC 안에서만 처리됩니다. `config.json`에는 저장 폴더와 기억한 화면 좌표가 들어 있으니 공유할 때 주의하세요.
+
+## 개발
+
+- Go 1.26.12 이상
+- Visual Studio 2022 또는 2019 Build Tools (C++ 워크로드, Windows 10/11 SDK)
 
 ```powershell
 .\build.cmd
@@ -96,16 +101,14 @@ dist\instantcapture.exe --smoke
 dist\instantcapture.exe
 ```
 
-`build.cmd` runs all Go tests, generates the icon and Windows resources, builds and tests the native helper, and writes the only executable artifacts to `dist\`. Intermediate compiler and resource files are removed automatically.
+`build.cmd`는 테스트를 실행한 뒤 실행 파일을 `dist\`에 만듭니다. 구조와 설계 결정은 [`docs/README.md`](docs/README.md), 기여 규칙은 [`AGENTS.md`](AGENTS.md)에 있습니다.
 
-Architecture, design decisions, and contributor rules live in [`docs/README.md`](docs/README.md) and [`AGENTS.md`](AGENTS.md).
+### 릴리스
 
-## Releasing
+1. `winres.json`의 버전 네 곳을 수정합니다.
+2. 의존성이 바뀌었다면 `powershell -ExecutionPolicy Bypass -File tools\third-party-notices.ps1`을 실행합니다.
+3. `.\package.cmd`를 실행하면 `release\`에 zip과 `.sha256` 파일이 만들어집니다. 로컬 `config.json`은 포함되지 않습니다.
 
-1. Update the version in `winres.json` (`file_version`, `product_version`, `FileVersion`, `ProductVersion`).
-2. After changing dependencies, regenerate notices: `powershell -ExecutionPolicy Bypass -File tools\third-party-notices.ps1`.
-3. Run `.\package.cmd`. It builds and tests everything, then writes `release\InstantCapture-<version>-windows-x64.zip` and its `.sha256`. The zip contains only the two executables, this README, `LICENSE`, and `THIRD_PARTY_NOTICES.md`; the local `dist\config.json` is never included.
+## 라이선스
 
-## License
-
-InstantCapture is released under the [MIT License](LICENSE). Third-party components and their licenses are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+[MIT License](LICENSE)로 배포합니다. 사용한 오픈소스와 라이선스는 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)에 있습니다.

@@ -20,6 +20,9 @@ This is the canonical documentation index. When information conflicts, use curre
 
 - [`window-capture-wgc-printwindow-plan.md`](window-capture-wgc-printwindow-plan.md) — dated 2026-06-05 design plan. Its statement that true window capture is not implemented is stale: the current working tree integrates a WGC helper, while PrintWindow remains unimplemented.
 
+- [`../.ultrai/work/reliability-improvements.md`](../.ultrai/work/reliability-improvements.md) — dated 2026-12-25 work record for the reliability, privacy, and maintenance changes: scope, decisions, and checks.
+- [`../.ultrai/work/inplace-capture.md`](../.ultrai/work/inplace-capture.md) — dated 2026-12-25 work record for in-place editing and quick copy mode; `inplace-editor-mockup.html` beside it is the design mockup (option A was chosen).
+
 ## Inventory scope and exclusions
 
 The inventory covers tracked and non-ignored project-owned Markdown and text references across the repository, including root and tool directories.

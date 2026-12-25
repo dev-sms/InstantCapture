@@ -14,6 +14,7 @@ $files = @(
     'dist\instantcapture.exe',
     'dist\instantcapture-window-helper.exe',
     'README.md',
+    'README.en.md',
     'LICENSE',
     'THIRD_PARTY_NOTICES.md'
 ) | ForEach-Object { Join-Path $root $_ }
