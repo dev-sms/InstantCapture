@@ -1989,11 +1989,17 @@ int controlledSelectionCropHeight(int stitchedHeight, int frameHeight, Options c
 	return stitchedHeight - opt.cropY - bottomInset;
 }
 
+// Reports Esc held now or tapped since the previous call.
+bool escapePressed() {
+	return GetAsyncKeyState(VK_ESCAPE) != 0;
+}
+
 CaptureResult captureScrollWithWheelFallback(Options const& opt, ID3D11Device* d3dDevice, WGD3D::IDirect3DDevice const& winrtDevice, WGC::GraphicsCaptureItem const& item) {
     CaptureResult result;
     result.method = "wgc-wheel-scroll";
     result.outputPath = opt.outputPath;
 
+    escapePressed(); // Drop an Esc tapped before this capture started.
     WheelCursorGuard cursor;
     cursor.position(opt.hwnd, opt.wheelX, opt.wheelY);
 
@@ -2062,6 +2068,15 @@ CaptureResult captureScrollWithWheelFallback(Options const& opt, ID3D11Device* d
 		return restore.restore();
 	};
 	for (int i = 1; i <= targetActions && i < opt.maxFrames; ++i) {
+		if (escapePressed()) {
+			result.errorCode = "SCROLL_CANCELED";
+			result.message = "Scroll capture was canceled.";
+			if (!restoreOrigin()) {
+				result.errorCode = "SCROLL_RESTORE_FAILED";
+				result.message = "Scroll capture was canceled but the original position could not be restored.";
+			}
+			return result;
+		}
 		if (scrollPatternAtBottom(initialPattern.get())) {
 			applyControlledObservation(loopState, ControlledObservation::UiaBottom);
 			pageEndConfirmed = true;

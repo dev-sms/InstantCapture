@@ -68,7 +68,6 @@ var (
 	windowGetWindowTextLengthW = windowUser32.NewProc("GetWindowTextLengthW")
 	windowGetWindowTextW       = windowUser32.NewProc("GetWindowTextW")
 	windowIsWindowVisible      = windowUser32.NewProc("IsWindowVisible")
-	windowShowWindow           = windowUser32.NewProc("ShowWindow")
 	windowShowWindowAsync      = windowUser32.NewProc("ShowWindowAsync")
 	windowSetForegroundWindow  = windowUser32.NewProc("SetForegroundWindow")
 
@@ -114,39 +113,6 @@ func ForegroundIsWindowTitle(title string) bool {
 	}
 	foreground, _, _ := windowGetForegroundWindow.Call()
 	return foreground != 0 && foreground == hwnd
-}
-
-func ForegroundWindowRect(excludeTitle string) (image.Rectangle, error) {
-	foreground, _, _ := windowGetForegroundWindow.Call()
-	if foreground == 0 {
-		return image.Rectangle{}, fmt.Errorf("no foreground window")
-	}
-	if hwnd, err := findWindowByTitle(excludeTitle); err == nil && hwnd == foreground {
-		return image.Rectangle{}, fmt.Errorf("foreground window is %q", excludeTitle)
-	}
-	visible, _, _ := windowIsWindowVisible.Call(foreground)
-	if visible == 0 {
-		return image.Rectangle{}, fmt.Errorf("foreground window is not visible")
-	}
-	var rect windowRect
-	ret, _, callErr := windowGetWindowRect.Call(foreground, uintptr(unsafe.Pointer(&rect)))
-	if ret == 0 {
-		return image.Rectangle{}, fmt.Errorf("get foreground window rect: %v", callErr)
-	}
-	result := image.Rect(int(rect.Left), int(rect.Top), int(rect.Right), int(rect.Bottom))
-	if result.Empty() {
-		return image.Rectangle{}, fmt.Errorf("foreground window rect is empty")
-	}
-	return result, nil
-}
-
-func VisibleWindowRects(excludeTitle string) []image.Rectangle {
-	targets := VisibleWindowTargets(excludeTitle)
-	rects := make([]image.Rectangle, 0, len(targets))
-	for _, target := range targets {
-		rects = append(rects, target.Rect)
-	}
-	return rects
 }
 
 func VisibleWindowTargets(excludeTitle string) []WindowTarget {
@@ -476,13 +442,6 @@ func cappedScrollRangeSteps(v int) int {
 	return v
 }
 
-func nonNegative(v int) int {
-	if v < 0 {
-		return 0
-	}
-	return v
-}
-
 func scrollRangeMaxFrames(crop image.Rectangle, viewportHeight int) int {
 	if viewportHeight <= 0 {
 		return 8
@@ -535,6 +494,9 @@ func captureTargetWithHelper(target WindowTarget, command string, timeout time.D
 		return nil, fmt.Errorf("window helper timed out during %s (%s)", command, helper)
 	}
 	if err != nil {
+		if helperCanceled(stdout) {
+			return nil, ErrScrollCanceled
+		}
 		if message := helperFailureMessage(stdout); message != "" {
 			return nil, fmt.Errorf("window helper capture failed (%s): %s%s", helper, message, helperStderr(stderr.String()))
 		}
@@ -577,6 +539,11 @@ type windowHelperResult struct {
 	ErrorCode     string  `json:"errorCode"`
 	Message       string  `json:"message"`
 	ScrollPercent float64 `json:"scrollPercent"`
+}
+
+func helperCanceled(stdout []byte) bool {
+	var result windowHelperResult
+	return json.Unmarshal(stdout, &result) == nil && result.ErrorCode == "SCROLL_CANCELED"
 }
 
 func findWindowCaptureHelper() (string, error) {

@@ -31,6 +31,8 @@ dist\instantcapture-window-helper.exe capture-scroll --hwnd 0x00123456 --out C:\
 
 `capture-scroll` captures the initial WGC frame, sends one controlled wheel step, waits for measured motion and consecutive visually stable frames, then accepts one frame. It repeats until UI Automation reports the bottom, two consecutive wheel attempts produce no body movement, or a safety limit is reached. The original position is restored and verified before stitching.
 
+Pressing `Esc` cancels before the next step: the original position is restored, no PNG is written, and the error code is `SCROLL_CANCELED`.
+
 The stitcher measures visual overlap and detects viewport-fixed UI. Repeated sticky headers, footers, sidebars, and floating panels are excluded from intermediate body observations; edge chrome is preserved once where recoverable.
 
 PowerShell HWND example:
