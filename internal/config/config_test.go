@@ -16,11 +16,11 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.HideOnFocusLoss || !cfg.HideOnMinimize {
 		t.Fatal("focus-loss hide should be off and minimize hide should be on by default")
 	}
-	if cfg.TraySettingsVersion != 2 {
+	if cfg.TraySettingsVersion != 3 {
 		t.Fatalf("unexpected tray settings version: %d", cfg.TraySettingsVersion)
 	}
-	if !cfg.EditAfterCapture {
-		t.Fatal("editing should be enabled by default")
+	if cfg.AfterCapture != AfterCaptureInplace || cfg.QuickCopy || !cfg.AutoSave {
+		t.Fatalf("unexpected capture defaults: after=%q quick=%v autosave=%v", cfg.AfterCapture, cfg.QuickCopy, cfg.AutoSave)
 	}
 	if cfg.SavedRegionEnabled || !cfg.SavedRegion.Rect().Empty() || len(cfg.SavedRegions) != 0 || cfg.ActiveSavedRegionID != "" {
 		t.Fatal("saved region should be disabled by default")
@@ -39,9 +39,6 @@ func TestDefaultConfig(t *testing.T) {
 	}
 	if cfg.CaptureMode != "Region" {
 		t.Fatalf("unexpected capture mode: %q", cfg.CaptureMode)
-	}
-	if cfg.AutoSave {
-		t.Fatal("auto save should be off by default")
 	}
 	if cfg.SaveDir != "" {
 		t.Fatalf("unexpected default save dir: %q", cfg.SaveDir)

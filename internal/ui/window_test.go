@@ -699,7 +699,7 @@ func TestSavedRegionCaptureWithoutEditingCopiesNotifiesAndStaysHidden(t *testing
 	u := &windowUI{
 		controller: controller,
 		appConfig: config.Config{
-			EditAfterCapture:    false,
+			AfterCapture:        config.AfterCaptureHidden,
 			SavedRegionEnabled:  true,
 			ActiveSavedRegionID: "region-1",
 			SavedRegions: []config.SavedRegionPreset{{
@@ -823,7 +823,7 @@ func TestCaptureWithoutEditingRestoresWhenNotificationFails(t *testing.T) {
 	restores := 0
 	u := &windowUI{
 		controller: controller,
-		appConfig:  config.Config{EditAfterCapture: false},
+		appConfig:  config.Config{AfterCapture: config.AfterCaptureHidden},
 		copyImage:  func() error { return nil },
 		notify:     func(string, string) error { return errors.New("tray unavailable") },
 		restoreWindow: func(string) error {
@@ -845,7 +845,7 @@ func TestCaptureWithoutEditingRestoresWhenNoOutputSucceeds(t *testing.T) {
 	restores := 0
 	u := &windowUI{
 		controller: controller,
-		appConfig:  config.Config{EditAfterCapture: false},
+		appConfig:  config.Config{AfterCapture: config.AfterCaptureHidden},
 		copyImage:  func() error { return errors.New("clipboard busy") },
 		notify:     func(string, string) error { return nil },
 		restoreWindow: func(string) error {
@@ -2731,20 +2731,16 @@ func TestTextBackgroundOpacityTogglePersistsAcrossColorChanges(t *testing.T) {
 	if got := textBackgroundAlphaLabel(u.textEditingStyle.BackgroundRGBA[3]); got != "반투명 50%" {
 		t.Fatalf("translucent label = %q", got)
 	}
-	u.setTextBackgroundColor([4]uint8{37, 99, 235, 255})
+	u.openColorPicker(colorTargetTextBackground)
+	u.pickColor([4]uint8{37, 99, 235, 255}, true)
 	if got := u.textEditingStyle.BackgroundRGBA; got != ([4]uint8{37, 99, 235, textBackgroundTranslucent}) {
 		t.Fatalf("color change reset background opacity: %#v", got)
 	}
 	undoEntries := len(u.textEditUndo)
-	u.setTextBackgroundColor([4]uint8{37, 99, 235, 255})
+	u.openColorPicker(colorTargetTextBackground)
+	u.pickColor([4]uint8{37, 99, 235, 255}, true)
 	if len(u.textEditUndo) != undoEntries {
 		t.Fatal("selecting the current background color added a no-op undo entry")
-	}
-	if !colorPickerRGBASelected("text-background", u.textEditingStyle.BackgroundRGBA, [4]uint8{37, 99, 235, 255}) {
-		t.Fatal("translucent background color was not selected by RGB")
-	}
-	if colorPickerRGBASelected("text", u.textEditingStyle.BackgroundRGBA, [4]uint8{37, 99, 235, 255}) {
-		t.Fatal("non-background color selection ignored alpha")
 	}
 	u.toggleTextBackgroundAlpha()
 	if u.textEditingStyle.BackgroundRGBA[3] != 255 || textBackgroundAlphaLabel(u.textEditingStyle.BackgroundRGBA[3]) != "불투명" {
@@ -3081,22 +3077,6 @@ func TestTextColorSelectionPersistsOnCommit(t *testing.T) {
 	}
 	if got := controller.Editor.Annotations[0].TextStyle.ColorRGBA; got != ([4]uint8{37, 99, 235, 255}) {
 		t.Fatalf("committed text color = %#v", got)
-	}
-}
-
-func TestColorPickerSwatchesShrinkInsteadOfOverflowing(t *testing.T) {
-	preferred, gap := image.Pt(72, 60), 12
-	full := colorPickerGridSize(preferred, gap)
-	if got := colorPickerSwatchSize(preferred, gap, full); got != preferred {
-		t.Fatalf("swatch with exact room = %v, want preferred %v", got, preferred)
-	}
-	room := image.Pt(500, 300)
-	swatch := colorPickerSwatchSize(preferred, gap, room)
-	if grid := colorPickerGridSize(swatch, gap); grid.X > room.X || grid.Y > room.Y {
-		t.Fatalf("grid %v with swatch %v overflows room %v", grid, swatch, room)
-	}
-	if colorPickerRows()*colorPickerColumns < len(colorPickerPalette()) {
-		t.Fatal("grid has fewer cells than palette colors")
 	}
 }
 

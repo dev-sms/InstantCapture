@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"instantcapture/internal/atomicfile"
 )
 
 type ScreenRegion struct {
@@ -36,9 +39,12 @@ func (r ScreenRegion) Rect() image.Rectangle {
 }
 
 type Config struct {
-	Hotkey              string              `json:"hotkey"`
-	HotkeyOpensWindow   bool                `json:"hotkey_opens_window"`
-	EditAfterCapture    bool                `json:"edit_after_capture"`
+	Hotkey            string `json:"hotkey"`
+	HotkeyOpensWindow bool   `json:"hotkey_opens_window"`
+	// EditAfterCapture is only read, to migrate configs older than version 3.
+	EditAfterCapture    *bool               `json:"edit_after_capture,omitempty"`
+	AfterCapture        string              `json:"after_capture"`
+	QuickCopy           bool                `json:"quick_copy"`
 	SavedRegionEnabled  bool                `json:"saved_region_enabled"`
 	SavedRegion         ScreenRegion        `json:"saved_region,omitempty"`
 	SavedRegions        []SavedRegionPreset `json:"saved_regions,omitempty"`
@@ -60,8 +66,19 @@ type Config struct {
 	CopyFormat          string              `json:"copy_format"`
 	CopyJPEGQuality     int                 `json:"copy_jpeg_quality"`
 	CopyScalePercent    int                 `json:"copy_scale_percent"`
+	TextSize            int                 `json:"text_size"`
+	TextColor           string              `json:"text_color"`
+	RecentColors        []string            `json:"recent_colors,omitempty"`
 	TraySettingsVersion int                 `json:"tray_settings_version"`
 }
+
+// AfterCapture values: edit on the frozen screen, open the editor window, or
+// copy and save without showing anything.
+const (
+	AfterCaptureInplace = "inplace"
+	AfterCaptureEditor  = "editor"
+	AfterCaptureHidden  = "hidden"
+)
 
 const (
 	CopyFormatPNG  = "png"
@@ -74,7 +91,7 @@ const (
 )
 
 func Default() Config {
-	return Config{Hotkey: "Ctrl+Shift+C", EditAfterCapture: true, HideOnFocusLoss: false, HideOnMinimize: true, CaptureMode: "Region", AutoSave: false, SaveDir: "", StrokeColor: "Red", StrokeWidth: 3, OutputBorderEnabled: false, OutputBorderColor: "Black", OutputBorderWidth: 4, HighlighterWidth: 14, HighlighterAlpha: 180, MosaicBlockSize: 12, MosaicWidth: 24, CopyFormat: CopyFormatPNG, CopyJPEGQuality: 85, CopyScalePercent: 100, TraySettingsVersion: 2}
+	return Config{Hotkey: "Ctrl+Shift+C", AfterCapture: AfterCaptureInplace, HideOnFocusLoss: false, HideOnMinimize: true, CaptureMode: "Region", AutoSave: true, SaveDir: "", StrokeColor: "Red", StrokeWidth: 3, OutputBorderEnabled: false, OutputBorderColor: "Black", OutputBorderWidth: 4, HighlighterWidth: 14, HighlighterAlpha: 180, MosaicBlockSize: 12, MosaicWidth: 24, CopyFormat: CopyFormatPNG, CopyJPEGQuality: 85, CopyScalePercent: 100, TextSize: 32, TextColor: "Black", TraySettingsVersion: 3}
 }
 
 func Load() (Config, error) {
@@ -88,12 +105,12 @@ func Load() (Config, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return Default(), nil
 		}
-		return Default(), fmt.Errorf("read config: %w", err)
+		return Default(), errors.Join(fmt.Errorf("read config: %w", err), setAsideUnreadable(path))
 	}
 
 	cfg := Default()
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return Default(), fmt.Errorf("parse config: %w", err)
+		return Default(), errors.Join(fmt.Errorf("parse config: %w", err), setAsideUnreadable(path))
 	}
 	if cfg.TraySettingsVersion == 0 {
 		cfg.HideOnFocusLoss = false
@@ -101,8 +118,20 @@ func Load() (Config, error) {
 		cfg.TraySettingsVersion = 1
 	}
 	if cfg.TraySettingsVersion < 2 {
-		cfg.EditAfterCapture = true
+		cfg.EditAfterCapture = nil
 		cfg.TraySettingsVersion = 2
+	}
+	if cfg.TraySettingsVersion < 3 {
+		if cfg.EditAfterCapture != nil && !*cfg.EditAfterCapture {
+			cfg.AfterCapture = AfterCaptureHidden
+		}
+		cfg.TraySettingsVersion = 3
+	}
+	cfg.EditAfterCapture = nil
+	switch cfg.AfterCapture {
+	case AfterCaptureInplace, AfterCaptureEditor, AfterCaptureHidden:
+	default:
+		cfg.AfterCapture = Default().AfterCapture
 	}
 	migrateSavedRegions(&cfg)
 	if cfg.StrokeColor == "" {
@@ -133,8 +162,24 @@ func Load() (Config, error) {
 	if cfg.MosaicWidth < 8 || cfg.MosaicWidth > 80 {
 		cfg.MosaicWidth = Default().MosaicWidth
 	}
+	if cfg.TextSize < 1 || cfg.TextSize > 512 {
+		cfg.TextSize = Default().TextSize
+	}
+	if cfg.TextColor == "" {
+		cfg.TextColor = Default().TextColor
+	}
 	normalizeCopySettings(&cfg)
 	return cfg, nil
+}
+
+// setAsideUnreadable renames a config file that could not be loaded, because
+// the next Save would otherwise replace it with defaults.
+func setAsideUnreadable(path string) error {
+	backup := strings.TrimSuffix(path, ".json") + ".broken-" + time.Now().Format("20060102-150405.000") + ".json"
+	if err := os.Rename(path, backup); err != nil {
+		return fmt.Errorf("back up config: %w", err)
+	}
+	return nil
 }
 
 func normalizeCopySettings(cfg *Config) {
@@ -163,7 +208,7 @@ func Save(cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("encode config: %w", err)
 	}
-	return os.WriteFile(path, data, 0o644)
+	return atomicfile.Write(path, data, 0o644)
 }
 
 func normalizeSavedRegions(regions []SavedRegionPreset) []SavedRegionPreset {

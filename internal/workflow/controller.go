@@ -58,6 +58,19 @@ type Controller struct {
 	redoStack        []editSnapshot
 	previewImage     *image.RGBA
 	previewRevision  uint64
+	suspended        *suspendedSession
+	sessionID        uint64
+	lastSessionID    uint64
+}
+
+// suspendedSession holds the edit session that a capture in progress would
+// replace, so canceling the capture brings it back.
+type suspendedSession struct {
+	sessionID     uint64
+	virtualScreen image.Rectangle
+	state         editSnapshot
+	undoStack     []editSnapshot
+	redoStack     []editSnapshot
 }
 
 type editSnapshot struct {
@@ -133,6 +146,15 @@ func (c *Controller) BeginCaptureFromSnapshot(snapshot CaptureSnapshot) error {
 	if snapshot.Image == nil {
 		return fmt.Errorf("snapshot image is nil")
 	}
+	if c.Mode == ModeEditing {
+		c.suspended = &suspendedSession{
+			sessionID:     c.sessionID,
+			virtualScreen: c.VirtualScreen,
+			state:         c.snapshotEditState(),
+			undoStack:     c.undoStack,
+			redoStack:     c.redoStack,
+		}
+	}
 	c.VirtualScreen = snapshot.VirtualScreen
 	c.FullScreenImage = normalizeImage(snapshot.Image)
 	c.CapturedImage = nil
@@ -181,9 +203,45 @@ func (c *Controller) CommitImageSelection(selection image.Rectangle) error {
 	if err := c.Editor.StartEditing(); err != nil {
 		return err
 	}
+	c.startSession()
+	return nil
+}
+
+func (c *Controller) startSession() {
 	c.Mode = ModeEditing
 	c.clearEditHistory()
-	return nil
+	c.newSessionID()
+}
+
+func (c *Controller) newSessionID() {
+	c.lastSessionID++
+	c.sessionID = c.lastSessionID
+}
+
+// HasSuspendedSession reports whether the current capture interrupted an edit
+// that KeepCapture would drop and EndCapture would bring back.
+func (c *Controller) HasSuspendedSession() bool {
+	return c.suspended != nil
+}
+
+// KeepCapture makes the current capture replace the edit it interrupted.
+func (c *Controller) KeepCapture() {
+	c.suspended = nil
+}
+
+// EndCapture drops the current capture and returns to the edit it interrupted,
+// or to idle when there was none.
+func (c *Controller) EndCapture() {
+	if c.suspended == nil {
+		c.ResetEditingSession()
+		return
+	}
+	c.resumeSuspended()
+}
+
+// SessionID changes whenever a new image replaces the one being edited.
+func (c *Controller) SessionID() uint64 {
+	return c.sessionID
 }
 
 func (c *Controller) CommitFreeformSelection(selection image.Rectangle, polygon []image.Point) error {
@@ -229,29 +287,15 @@ func (c *Controller) CommitScreenCapture(screenRect image.Rectangle) error {
 	return c.CommitExternalImage(screenRect, img)
 }
 
-func (c *Controller) CommitFreeformScreenCapture(selection image.Rectangle, polygon []image.Point) error {
-	screenRect := selection.Add(c.VirtualScreen.Min)
-	if err := c.CommitScreenCapture(screenRect); err != nil {
-		return err
-	}
-	rgba, ok := c.CapturedImage.(*image.RGBA)
-	if ok && len(polygon) >= 3 {
-		local := make([]image.Point, 0, len(polygon))
-		for _, p := range polygon {
-			local = append(local, p.Sub(selection.Min))
-		}
-		applyPolygonAlphaMask(rgba, local)
-		c.invalidatePreviewImage()
-	}
-	return nil
-}
-
+// applyPolygonAlphaMask erases color along with alpha: image.RGBA is
+// alpha-premultiplied, so leftover color would reappear when the image is
+// flattened for JPEG or read by apps that ignore alpha.
 func applyPolygonAlphaMask(rgba *image.RGBA, local []image.Point) {
-	for y := 0; y < rgba.Bounds().Dy(); y++ {
-		for x := 0; x < rgba.Bounds().Dx(); x++ {
+	for y := range rgba.Bounds().Dy() {
+		for x := range rgba.Bounds().Dx() {
 			if !pointInPolygon(image.Pt(x, y), local) {
 				off := rgba.PixOffset(x, y)
-				rgba.Pix[off+3] = 0
+				clear(rgba.Pix[off : off+4])
 			}
 		}
 	}
@@ -280,8 +324,7 @@ func (c *Controller) CommitExternalImage(screenRect image.Rectangle, img image.I
 	if err := c.Editor.StartEditing(); err != nil {
 		return err
 	}
-	c.Mode = ModeEditing
-	c.clearEditHistory()
+	c.startSession()
 	return nil
 }
 
@@ -293,6 +336,7 @@ func (c *Controller) CommitImportedImage(img image.Image) error {
 	if size.X <= 0 || size.Y <= 0 {
 		return fmt.Errorf("imported image is empty")
 	}
+	c.suspended = nil
 	c.VirtualScreen = image.Rectangle{Max: size}
 	return c.CommitExternalImage(image.Rectangle{Max: size}, img)
 }
@@ -437,15 +481,6 @@ func (c *Controller) RemoveTextAnnotation(id string) (bool, error) {
 		c.invalidatePreviewImage()
 	}
 	return removed, nil
-}
-
-func (c *Controller) UndoAnnotation() bool {
-	return c.UndoEdit()
-}
-
-func (c *Controller) RedoAnnotation() bool {
-	return c.RedoEdit()
-
 }
 
 func (c *Controller) UndoEdit() bool {
@@ -653,11 +688,30 @@ func (c *Controller) ReleaseFullScreenImage() {
 	c.FullScreenImage = nil
 }
 
+// DiscardSelectionCapture abandons a capture in progress and returns to the
+// session it interrupted, if any.
 func (c *Controller) DiscardSelectionCapture() {
 	c.ReleaseFullScreenImage()
-	if c.Mode == ModeSelecting {
-		c.Mode = ModeIdle
+	if c.Mode != ModeSelecting {
+		return
 	}
+	c.Mode = ModeIdle
+	if c.suspended == nil {
+		return
+	}
+	c.resumeSuspended()
+}
+
+func (c *Controller) resumeSuspended() {
+	previous := c.suspended
+	c.suspended = nil
+	c.sessionID = previous.sessionID
+	c.VirtualScreen = previous.virtualScreen
+	c.restoreEditState(previous.state)
+	c.undoStack = previous.undoStack
+	c.redoStack = previous.redoStack
+	c.invalidatePreviewImage()
+	c.Mode = ModeEditing
 }
 
 func (c *Controller) ResetEditingSession() {
@@ -670,6 +724,8 @@ func (c *Controller) ResetEditingSession() {
 	c.SelectedScreen = image.Rectangle{}
 	c.Editor = editor.NewEditor()
 	c.nextAnnotationID = 0
+	c.suspended = nil
+	c.newSessionID()
 	c.clearEditHistory()
 	c.invalidatePreviewImage()
 	c.Mode = ModeIdle
@@ -706,13 +762,6 @@ func cloneAnnotations(src []editor.Annotation) []editor.Annotation {
 		dst[i].TextRuns = append([]editor.TextRun(nil), src[i].TextRuns...)
 	}
 	return dst
-}
-
-func cloneRGBA(src image.Image) *image.RGBA {
-	if src == nil {
-		return nil
-	}
-	return cropImage(src, src.Bounds())
 }
 
 func (c *Controller) CapturedImageBounds() image.Rectangle {
@@ -754,20 +803,12 @@ func rectToEditorRect(r image.Rectangle) editor.Rect {
 	return editor.Rect{Min: editor.Point{X: r.Min.X, Y: r.Min.Y}, Max: editor.Point{X: r.Max.X, Y: r.Max.Y}}
 }
 
-func (c *Controller) CopyImage(opts exporter.ClipboardOptions) error {
-	img, err := c.RenderedImage()
-	if err != nil {
-		return err
-	}
-	return exporter.CopyImage(img, opts)
-}
-
 func (c *Controller) SavePNG(dir string) (string, error) {
 	img, err := c.RenderedImage()
 	if err != nil {
 		return "", err
 	}
-	return savePNG(dir, img)
+	return SaveCapturePNG(dir, img)
 }
 
 func (c *Controller) SaveImage(path string) error {
@@ -783,10 +824,11 @@ func (c *Controller) SaveOriginalPNG(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return savePNG(dir, img)
+	return SaveCapturePNG(dir, img)
 }
 
-func savePNG(dir string, img image.Image) (string, error) {
+// SaveCapturePNG writes img to dir under a new timestamped name.
+func SaveCapturePNG(dir string, img image.Image) (string, error) {
 	if dir == "" {
 		dir = "."
 	}

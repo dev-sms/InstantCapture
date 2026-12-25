@@ -169,7 +169,7 @@ func TestResizeHighQualityEnlargesSmallSourceAsSharpBlocks(t *testing.T) {
 			src.SetNRGBA(x, y, c)
 		}
 	}
-	rgba := func(c color.NRGBA) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
+	rgba := func(c color.NRGBA) color.RGBA { return color.RGBA(c) }
 
 	got := resizeHighQuality(src, image.Pt(194, 181))
 	if got.Bounds().Size() != image.Pt(181, 181) {
