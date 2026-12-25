@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -23,6 +24,10 @@ import (
 	"instantcapture/internal/coords"
 )
 
+// ErrOpenEditor reports a right-click, which asks for the editor window instead
+// of a selection.
+var ErrOpenEditor = errors.New("open the editor window")
+
 type selector struct {
 	image     image.Image
 	theme     *material.Theme
@@ -34,6 +39,8 @@ type selector struct {
 	hasCursor bool
 	cursor    image.Point
 	status    string
+
+	openEditor bool
 }
 
 func Select(ctx context.Context, img image.Image, options ...Options) (image.Rectangle, bool, error) {
@@ -68,7 +75,7 @@ func Select(ctx context.Context, img image.Image, options ...Options) (image.Rec
 		image:   img,
 		theme:   material.NewTheme(),
 		options: opt,
-		status:  fmt.Sprintf("드래그로 영역 선택, Esc 또는 우클릭으로 취소 | Virtual: %v", opt.VirtualScreen),
+		status:  fmt.Sprintf("드래그로 영역 선택, Esc로 취소, 우클릭으로 편집창 열기 | Virtual: %v", opt.VirtualScreen),
 	}
 	if opt.Hint != "" {
 		selector.status = opt.Hint
@@ -86,6 +93,9 @@ func Select(ctx context.Context, img image.Image, options ...Options) (image.Rec
 			e.Frame(gtx.Ops)
 			if done {
 				w.Perform(system.ActionClose)
+				if selector.openEditor {
+					return image.Rectangle{}, false, ErrOpenEditor
+				}
 				return result, !result.Empty(), nil
 			}
 		}
@@ -174,6 +184,7 @@ func (s *selector) handlePointer(gtx layout.Context) (image.Rectangle, bool) {
 		case pointer.Press:
 			if isCancelPointerPress(pe) {
 				s.selection.Cancel()
+				s.openEditor = true
 				return image.Rectangle{}, true
 			}
 			if source, ok := s.viewport.ViewToSource(p); ok {

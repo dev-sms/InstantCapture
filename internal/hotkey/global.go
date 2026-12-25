@@ -33,10 +33,6 @@ func NewGlobalRegistrar() *GlobalRegistrar {
 	return &GlobalRegistrar{}
 }
 
-func (r *GlobalRegistrar) RegisterCapture(callback func()) error {
-	return r.RegisterCaptureBinding(DefaultBinding(), callback)
-}
-
 func (r *GlobalRegistrar) RegisterCaptureBinding(binding Binding, callback func()) error {
 	registered, err := newRegistration(binding, callback)
 	if err != nil {

@@ -115,7 +115,6 @@ var (
 	procRegisterClassExW             = nativeUser32.NewProc("RegisterClassExW")
 	procCreateWindowExW              = nativeUser32.NewProc("CreateWindowExW")
 	procDefWindowProcW               = nativeUser32.NewProc("DefWindowProcW")
-	procGetWindowLongPtrW            = nativeUser32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrW            = nativeUser32.NewProc("SetWindowLongPtrW")
 	procFillRect                     = nativeUser32.NewProc("FillRect")
 	procDestroyWindow                = nativeUser32.NewProc("DestroyWindow")
@@ -126,7 +125,6 @@ var (
 	procDispatchMessageW             = nativeUser32.NewProc("DispatchMessageW")
 	procPostQuitMessage              = nativeUser32.NewProc("PostQuitMessage")
 	procPostMessageW                 = nativeUser32.NewProc("PostMessageW")
-	procSendMessageTimeoutW          = nativeUser32.NewProc("SendMessageTimeoutW")
 	procBeginPaint                   = nativeUser32.NewProc("BeginPaint")
 	procEndPaint                     = nativeUser32.NewProc("EndPaint")
 	procInvalidateRect               = nativeUser32.NewProc("InvalidateRect")
@@ -141,14 +139,12 @@ var (
 	procSetForegroundWindow          = nativeUser32.NewProc("SetForegroundWindow")
 	procGetWindowThreadProcessID     = nativeUser32.NewProc("GetWindowThreadProcessId")
 	procAttachThreadInput            = nativeUser32.NewProc("AttachThreadInput")
-	procGetGUIThreadInfo             = nativeUser32.NewProc("GetGUIThreadInfo")
 	procGetCursorPos                 = nativeUser32.NewProc("GetCursorPos")
 	procLoadCursorW                  = nativeUser32.NewProc("LoadCursorW")
 	procSetCursor                    = nativeUser32.NewProc("SetCursor")
 	procSetCursorPos                 = nativeUser32.NewProc("SetCursorPos")
 	procSendInput                    = nativeUser32.NewProc("SendInput")
 	procMouseEvent                   = nativeUser32.NewProc("mouse_event")
-	procGetMessageExtraInfo          = nativeUser32.NewProc("GetMessageExtraInfo")
 	procGetAsyncKeyState             = nativeUser32.NewProc("GetAsyncKeyState")
 	procSetWindowsHookExW            = nativeUser32.NewProc("SetWindowsHookExW")
 	procUnhookWindowsHookEx          = nativeUser32.NewProc("UnhookWindowsHookEx")
@@ -156,10 +152,8 @@ var (
 	procGetDC                        = nativeUser32.NewProc("GetDC")
 	procReleaseDC                    = nativeUser32.NewProc("ReleaseDC")
 	procGetClientRect                = nativeUser32.NewProc("GetClientRect")
-	procWindowFromPoint              = nativeUser32.NewProc("WindowFromPoint")
 	procScreenToClient               = nativeUser32.NewProc("ScreenToClient")
 	procClientToScreen               = nativeUser32.NewProc("ClientToScreen")
-	procChildWindowFromPointEx       = nativeUser32.NewProc("ChildWindowFromPointEx")
 	procDrawTextW                    = nativeUser32.NewProc("DrawTextW")
 
 	procStretchDIBits          = nativeGDI32.NewProc("StretchDIBits")
@@ -247,18 +241,6 @@ type lowLevelMouseHook struct {
 type nativeInput struct {
 	Type uint32
 	Mi   nativeMouseInput
-}
-
-type guiThreadInfo struct {
-	CbSize        uint32
-	Flags         uint32
-	HwndActive    uintptr
-	HwndFocus     uintptr
-	HwndCapture   uintptr
-	HwndMenuOwner uintptr
-	HwndMoveSize  uintptr
-	HwndCaret     uintptr
-	RcCaret       nativeRect
 }
 
 type paintStruct struct {
@@ -773,7 +755,7 @@ func nativeWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		if s != nil {
 			s.restoreAutoScroll()
 			s.endScrollPassthrough()
-			s.finish(Selection{}, false, nil)
+			s.finish(Selection{OpenEditor: true}, false, nil)
 		}
 		procDestroyWindow.Call(hwnd)
 		return 0
@@ -1561,50 +1543,6 @@ func (s *nativeSession) maybeAutoScrollSelection() {
 	s.handleObservedPhysicalWheel(wheelInput)
 }
 
-func (s *nativeSession) handleScrollWheel(delta int) {
-	if delta == 0 {
-		return
-	}
-	target := s.hover
-	if s.selecting && s.scrollWin >= 0 {
-		target = s.scrollWin
-	}
-	if target < 0 || target >= len(s.windows) {
-		return
-	}
-	window := s.windows[target]
-	if window.handle == 0 {
-		return
-	}
-	if s.selecting && delta > 0 {
-		delta = scrollSelectionReverseWheelDelta(delta, s.scrollOffsetY, s.scrollFallbackStep)
-		if delta == 0 {
-			return
-		}
-	}
-	steps := absInt(delta) / wheelDelta
-	if steps == 0 {
-		steps = 1
-	}
-	if s.selecting && delta > 0 {
-		if s.scrollWheelSteps > 0 && steps > s.scrollWheelSteps {
-			steps = s.scrollWheelSteps
-			delta = steps * wheelDelta
-		}
-	}
-	point := s.cursor
-	if !point.In(window.rect) {
-		point = image.Pt(window.rect.Min.X+window.rect.Dx()/2, window.rect.Min.Y+window.rect.Dy()/2)
-	}
-	if !s.sendMouseWheel(window.handle, delta, point) {
-		return
-	}
-	s.scrollSentWheels++
-	if s.selecting {
-		s.handleObservedPhysicalWheel(delta)
-	}
-}
-
 func (s *nativeSession) handleObservedPhysicalWheel(delta int) {
 	if delta == 0 || s.scrollWin < 0 || s.scrollWin >= len(s.windows) {
 		return
@@ -1629,22 +1567,6 @@ func (s *nativeSession) recordScrollWheelInput(delta int) {
 		s.scrollWheelUnits = 0
 	}
 	s.scrollWheelSteps = (s.scrollWheelUnits + wheelDelta - 1) / wheelDelta
-}
-
-func (s *nativeSession) captureSettledScrollSample(rect image.Rectangle, before scrollSample, expected int) scrollSample {
-	_ = expected
-	last := s.captureScrollSample(rect)
-	for attempt := 0; attempt < 4; attempt++ {
-		if !validScrollSample(before) || !validScrollSample(last) || !scrollSamplesNearStatic(before, last) {
-			return last
-		}
-		if attempt == 3 {
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
-		last = s.captureScrollSample(rect)
-	}
-	return last
 }
 
 func (s *nativeSession) captureStableScrollSample(rect image.Rectangle) scrollSample {
@@ -2197,24 +2119,6 @@ func activateWheelTarget(hwnd uintptr) bool {
 	return ok != 0
 }
 
-func (s *nativeSession) beginScrollPassthrough(hwnd uintptr) bool {
-	if hwnd == 0 || !activateWheelTarget(hwnd) {
-		return false
-	}
-	if s.hwnd == 0 || s.scrollPassthrough {
-		return true
-	}
-	style, _, _ := procGetWindowLongPtrW.Call(s.hwnd, intArg(gwlExStyle))
-	if style == 0 {
-		return false
-	}
-	procSetWindowLongPtrW.Call(s.hwnd, intArg(gwlExStyle), style|uintptr(wsExTransparent))
-	procSetWindowPos.Call(s.hwnd, 0, 0, 0, 0, uintptr(swpNoSize|swpNoMove|swpNoZOrder|swpNoActivate|swpFrameChanged))
-	s.scrollOriginalExStyle = style
-	s.scrollPassthrough = true
-	return true
-}
-
 func (s *nativeSession) endScrollPassthrough() {
 	if !s.scrollPassthrough || s.hwnd == 0 {
 		return
@@ -2222,22 +2126,6 @@ func (s *nativeSession) endScrollPassthrough() {
 	procSetWindowLongPtrW.Call(s.hwnd, intArg(gwlExStyle), s.scrollOriginalExStyle)
 	procSetWindowPos.Call(s.hwnd, 0, 0, 0, 0, uintptr(swpNoSize|swpNoMove|swpNoZOrder|swpNoActivate|swpFrameChanged))
 	s.scrollPassthrough = false
-}
-
-func focusedWheelTarget(hwnd uintptr) uintptr {
-	threadID, _, _ := procGetWindowThreadProcessID.Call(hwnd, 0)
-	if threadID == 0 {
-		return hwnd
-	}
-	info := guiThreadInfo{CbSize: uint32(unsafe.Sizeof(guiThreadInfo{}))}
-	if ok, _, _ := procGetGUIThreadInfo.Call(threadID, uintptr(unsafe.Pointer(&info))); ok != 0 && info.HwndFocus != 0 {
-		return info.HwndFocus
-	}
-	return hwnd
-}
-
-func wheelMessageWParam(delta int) uintptr {
-	return uintptr(uint32(uint16(int16(delta))) << 16)
 }
 
 func screenPointLParam(point image.Point) uintptr {
