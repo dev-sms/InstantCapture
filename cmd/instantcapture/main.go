@@ -15,7 +15,8 @@ import (
 	"instantcapture/internal/workflow"
 )
 
-const version = "0.2.2-dev"
+// version is set by build.cmd from winres.json.
+var version = "dev"
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")

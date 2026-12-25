@@ -4,8 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
-$winres = Get-Content (Join-Path $root 'winres.json') -Raw | ConvertFrom-Json
-$version = $winres.RT_VERSION.'#1'.'0000'.info.'0409'.ProductVersion
+$version = & (Join-Path $PSScriptRoot 'version.ps1')
 $name = "InstantCapture-$version-windows-x64"
 $release = Join-Path $root 'release'
 $stage = Join-Path $release $name

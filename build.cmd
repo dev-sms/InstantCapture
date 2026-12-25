@@ -64,7 +64,14 @@ if errorlevel 1 goto :failed
 if errorlevel 1 goto :failed
 
 echo [6/6] Building InstantCapture...
-go build -ldflags="-H=windowsgui" -o "%DIST%\instantcapture.exe" ./cmd/instantcapture
+set "VERSION="
+for /f "usebackq delims=" %%V in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\version.ps1"`) do set "VERSION=%%V"
+if not defined VERSION (
+  echo Could not read the version from winres.json. 1>&2
+  popd
+  exit /b 1
+)
+go build -ldflags="-H=windowsgui -X main.version=%VERSION%" -o "%DIST%\instantcapture.exe" ./cmd/instantcapture
 if errorlevel 1 goto :failed
 
 popd
@@ -88,6 +95,15 @@ if exist "%ProgramFiles%\Microsoft Visual Studio\2022\Community\Common7\Tools\Vs
 )
 if exist "%ProgramFiles(x86)%\Microsoft Visual Studio\2019\BuildTools\Common7\Tools\VsDevCmd.bat" (
   call "%ProgramFiles(x86)%\Microsoft Visual Studio\2019\BuildTools\Common7\Tools\VsDevCmd.bat" -arch=x64
+  if errorlevel 1 exit /b 1
+  exit /b 0
+)
+set "VS_PATH="
+if exist "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" (
+  for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS_PATH=%%I"
+)
+if defined VS_PATH (
+  call "%VS_PATH%\Common7\Tools\VsDevCmd.bat" -arch=x64
   if errorlevel 1 exit /b 1
   exit /b 0
 )
