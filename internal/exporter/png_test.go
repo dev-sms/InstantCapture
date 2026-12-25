@@ -322,19 +322,6 @@ func alphaRowBands(img image.Image) int {
 	return bands
 }
 
-func differingPixels(a, b image.Image) int {
-	bounds := a.Bounds().Intersect(b.Bounds())
-	changed := 0
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			if color.NRGBAModel.Convert(a.At(x, y)).(color.NRGBA) != color.NRGBAModel.Convert(b.At(x, y)).(color.NRGBA) {
-				changed++
-			}
-		}
-	}
-	return changed
-}
-
 func TestTextGraphemesKeepCombiningAndEmojiSequencesTogether(t *testing.T) {
 	got := textGraphemes("e\u0301👨‍👩‍👧‍👦한")
 	want := []string{"e\u0301", "👨‍👩‍👧‍👦", "한"}
@@ -414,7 +401,7 @@ func TestHighlighterMultiplyPreservesDarkText(t *testing.T) {
 	if got := color.NRGBAModel.Convert(img.At(10, 10)).(color.NRGBA); got != (color.NRGBA{A: 255}) {
 		t.Fatalf("dark text changed under highlighter: %#v", got)
 	}
-	if got := color.NRGBAModel.Convert(img.At(5, 10)).(color.NRGBA); got.R >= 255 || got.G >= 255 || got.B >= 255 {
+	if got := color.NRGBAModel.Convert(img.At(5, 10)).(color.NRGBA); got.R == 255 || got.G == 255 || got.B == 255 {
 		t.Fatalf("light background was not highlighted: %#v", got)
 	}
 	if got := color.NRGBAModel.Convert(img.At(0, 0)).(color.NRGBA); got != (color.NRGBA{R: 255, G: 255, B: 255, A: 255}) {

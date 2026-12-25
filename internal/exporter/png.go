@@ -24,6 +24,7 @@ import (
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/font/sfnt"
 
+	"instantcapture/internal/atomicfile"
 	"instantcapture/internal/editor"
 )
 
@@ -92,7 +93,7 @@ func RenderAnnotationsCroppedWithBorder(base image.Image, commands []editor.Rend
 			continue
 		}
 		passes := 1
-		if command.Style.ColorRGBA[3] >= 255 {
+		if command.Style.ColorRGBA[3] == 255 {
 			passes = 2
 		}
 		for range passes {
@@ -386,7 +387,7 @@ func SavePNG(path string, img image.Image) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data, 0o644)
+	return atomicfile.Write(path, data, 0o644)
 }
 
 func SupportsSavePath(path string) bool {
@@ -432,32 +433,7 @@ func SaveImage(path string, img image.Image) error {
 	default:
 		return fmt.Errorf("unsupported image format %q", filepath.Ext(path))
 	}
-	return writeFileAtomic(path, buf.Bytes(), 0o644)
-}
-
-func writeFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
-	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	tempPath := temp.Name()
-	defer func() {
-		_ = temp.Close()
-		_ = os.Remove(tempPath)
-	}()
-	if err := temp.Chmod(perm); err != nil {
-		return err
-	}
-	if _, err := temp.Write(data); err != nil {
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return replaceFile(tempPath, path)
+	return atomicfile.Write(path, buf.Bytes(), 0o644)
 }
 
 func EncodePNG(img image.Image) ([]byte, error) {
