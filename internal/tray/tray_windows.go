@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -17,6 +18,7 @@ type Event int
 const (
 	EventShow Event = iota + 1
 	EventQuit
+	EventQuickCopy
 )
 
 const (
@@ -41,10 +43,14 @@ const (
 	niifInfo      = 0x00000001
 
 	mfString       = 0x00000000
+	mfChecked      = 0x00000008
+	mfSeparator    = 0x00000800
 	tmpRightButton = 0x0002
 
 	trayCommandOpen = 1001
 	trayCommandQuit = 1002
+
+	trayCommandQuickCopy = 1003
 )
 
 var (
@@ -52,25 +58,26 @@ var (
 	shell32  = syscall.NewLazyDLL("shell32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
-	procRegisterClassExW    = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW      = user32.NewProc("DefWindowProcW")
-	procCreatePopupMenu     = user32.NewProc("CreatePopupMenu")
-	procDestroyWindow       = user32.NewProc("DestroyWindow")
-	procAppendMenuW         = user32.NewProc("AppendMenuW")
-	procTrackPopupMenu      = user32.NewProc("TrackPopupMenu")
-	procDestroyMenu         = user32.NewProc("DestroyMenu")
-	procGetCursorPos        = user32.NewProc("GetCursorPos")
-	procPostMessageW        = user32.NewProc("PostMessageW")
-	procGetMessageW         = user32.NewProc("GetMessageW")
-	procTranslateMessage    = user32.NewProc("TranslateMessage")
-	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
-	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
-	procCreateIcon          = user32.NewProc("CreateIcon")
-	procLoadImageW          = user32.NewProc("LoadImageW")
-	procCopyIcon            = user32.NewProc("CopyIcon")
-	procDestroyIcon         = user32.NewProc("DestroyIcon")
+	procRegisterClassExW       = user32.NewProc("RegisterClassExW")
+	procRegisterWindowMessageW = user32.NewProc("RegisterWindowMessageW")
+	procCreateWindowExW        = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW         = user32.NewProc("DefWindowProcW")
+	procCreatePopupMenu        = user32.NewProc("CreatePopupMenu")
+	procDestroyWindow          = user32.NewProc("DestroyWindow")
+	procAppendMenuW            = user32.NewProc("AppendMenuW")
+	procTrackPopupMenu         = user32.NewProc("TrackPopupMenu")
+	procDestroyMenu            = user32.NewProc("DestroyMenu")
+	procGetCursorPos           = user32.NewProc("GetCursorPos")
+	procPostMessageW           = user32.NewProc("PostMessageW")
+	procGetMessageW            = user32.NewProc("GetMessageW")
+	procTranslateMessage       = user32.NewProc("TranslateMessage")
+	procDispatchMessageW       = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage        = user32.NewProc("PostQuitMessage")
+	procSetForegroundWindow    = user32.NewProc("SetForegroundWindow")
+	procCreateIcon             = user32.NewProc("CreateIcon")
+	procLoadImageW             = user32.NewProc("LoadImageW")
+	procCopyIcon               = user32.NewProc("CopyIcon")
+	procDestroyIcon            = user32.NewProc("DestroyIcon")
 
 	procShellNotifyIconW = shell32.NewProc("Shell_NotifyIconW")
 	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
@@ -87,6 +94,13 @@ type Tray struct {
 	events chan<- Event
 	ready  chan error
 	stop   chan struct{}
+
+	quickCopy atomic.Bool
+}
+
+// SetQuickCopy updates the check mark in the tray menu.
+func (t *Tray) SetQuickCopy(enabled bool) {
+	t.quickCopy.Store(enabled)
 }
 
 type wndClassEx struct {
@@ -263,17 +277,24 @@ func createMessageWindow() (uintptr, error) {
 
 func addIcon(hwnd uintptr) (uintptr, error) {
 	hicon := createTrayIcon()
+	if err := registerIcon(hwnd, hicon); err != nil {
+		if hicon != 0 {
+			procDestroyIcon.Call(hicon)
+		}
+		return 0, err
+	}
+	return hicon, nil
+}
+
+func registerIcon(hwnd, hicon uintptr) error {
 	data := notifyIconData{CbSize: uint32(unsafe.Sizeof(notifyIconData{})), HWnd: hwnd, UID: 1, UFlags: nifMessage | nifIcon | nifTip | nifShowTip, UCallbackMessage: wmTrayCallback, HIcon: hicon, UVersion: notifyVersion}
 	copy(data.SzTip[:], windows.StringToUTF16("InstantCapture - 화면 캡처"))
 	ret, _, err := procShellNotifyIconW.Call(uintptr(nimAdd), uintptr(unsafe.Pointer(&data)))
 	if ret == 0 {
-		if hicon != 0 {
-			procDestroyIcon.Call(hicon)
-		}
-		return 0, fmt.Errorf("add tray icon: %v", err)
+		return fmt.Errorf("add tray icon: %w", err)
 	}
 	procShellNotifyIconW.Call(uintptr(nimSetVersion), uintptr(unsafe.Pointer(&data)))
-	return hicon, nil
+	return nil
 }
 
 func deleteIcon(hwnd uintptr) {
@@ -282,6 +303,12 @@ func deleteIcon(hwnd uintptr) {
 }
 
 func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
+	if message == taskbarCreatedMessage() {
+		if t := current(); t != nil {
+			_ = registerIcon(hwnd, t.hicon)
+		}
+		return 0
+	}
 	switch message {
 	case wmTrayCallback:
 		callback := lowWord(lParam)
@@ -300,6 +327,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		case trayCommandOpen:
 			if t := current(); t != nil {
 				t.emit(EventShow)
+			}
+			return 0
+		case trayCommandQuickCopy:
+			if t := current(); t != nil {
+				t.emit(EventQuickCopy)
 			}
 			return 0
 		case trayCommandQuit:
@@ -324,6 +356,14 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	return ret
 }
 
+// taskbarCreatedMessage is broadcast when Explorer restarts, which drops every
+// tray icon.
+var taskbarCreatedMessage = sync.OnceValue(func() uint32 {
+	name, _ := windows.UTF16PtrFromString("TaskbarCreated")
+	message, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(name)))
+	return uint32(message)
+})
+
 func (t *Tray) emit(event Event) {
 	select {
 	case t.events <- event:
@@ -337,9 +377,16 @@ func showContextMenu(hwnd uintptr) {
 		return
 	}
 	defer procDestroyMenu.Call(menu)
-	openText, _ := windows.UTF16PtrFromString("Open")
-	quitText, _ := windows.UTF16PtrFromString("Quit")
+	openText, _ := windows.UTF16PtrFromString("열기")
+	quitText, _ := windows.UTF16PtrFromString("종료")
 	procAppendMenuW.Call(menu, uintptr(mfString), uintptr(trayCommandOpen), uintptr(unsafe.Pointer(openText)))
+	quickCopyText, _ := windows.UTF16PtrFromString("빠른 복사 모드 (저장 안 함)")
+	quickCopyFlags := uintptr(mfString)
+	if t := current(); t != nil && t.quickCopy.Load() {
+		quickCopyFlags |= mfChecked
+	}
+	procAppendMenuW.Call(menu, quickCopyFlags, uintptr(trayCommandQuickCopy), uintptr(unsafe.Pointer(quickCopyText)))
+	procAppendMenuW.Call(menu, uintptr(mfSeparator), 0, 0)
 	procAppendMenuW.Call(menu, uintptr(mfString), uintptr(trayCommandQuit), uintptr(unsafe.Pointer(quitText)))
 	var cursor point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
