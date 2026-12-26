@@ -242,6 +242,8 @@ type windowUI struct {
 	savedRegionButton         widget.Clickable
 	savedRegionSelectButtons  []widget.Clickable
 	savedRegionDeleteButtons  []widget.Clickable
+	savedRegionRenameButtons  []widget.Clickable
+	regionRename              regionRename
 	afterCaptureButtons       [3]widget.Clickable
 	quickCopyButton           widget.Clickable
 	hideMinButton             widget.Clickable
@@ -323,6 +325,10 @@ type windowUI struct {
 	nextCaptureDelay        int
 	captureDelaySkip        chan struct{}
 	delayTick               time.Duration
+	showOutline             func(image.Rectangle, string) regionOutline
+	outline                 regionOutline
+	previewedRegion         string
+	hoveredRegion           string
 	showCountdown           func(int) countdownNotice
 	delayedCaptureButton    widget.Clickable
 	captureDelayButtons     [len(captureDelayOptions)]widget.Clickable
@@ -475,6 +481,7 @@ func RunMainWindow(ctx context.Context) error {
 		windowOps:              newTaskQueue(),
 		hideSettle:             animatedHideSettle,
 		showCountdown:          showCountdownNotice,
+		showOutline:            showRegionOutline,
 		activeTool:             editor.ToolRectangle,
 		highlightStraight:      true,
 		shaperFont:             editor.TextFontMalgun,
@@ -635,6 +642,9 @@ func RunMainWindow(ctx context.Context) error {
 			ui.handleFilmstripFolderResult(result)
 			w.Invalidate()
 		case <-focusLossEvents:
+			if ui.previewedRegion != "" && !platformwindows.CursorInWindow(windowTitle) {
+				ui.previewSavedRegion("") // The pointer left without a leave event.
+			}
 			if ui.inplace.active {
 				if ui.inplaceLostFocus(platformwindows.ForegroundIsWindowTitle(windowTitle)) {
 					ui.finishInplace(inplaceDone)
@@ -776,6 +786,14 @@ func NewDefaultController() *workflow.Controller {
 }
 
 func (u *windowUI) layout(gtx layout.Context, w *app.Window) layout.Dimensions {
+	// Settings rows set hoveredRegion while they are laid out.
+	u.hoveredRegion = ""
+	defer func() {
+		if u.captureActive || u.overlayActive || u.trayHidden {
+			u.hoveredRegion = "" // A hidden window keeps its last hover state.
+		}
+		u.previewSavedRegion(u.hoveredRegion)
+	}()
 	u.ensureTextShaper()
 	paint.Fill(gtx.Ops, canvasBackground)
 	u.cropMagnifierFrame = cropMagnifierFrame{}
@@ -793,13 +811,20 @@ func (u *windowUI) layout(gtx layout.Context, w *app.Window) layout.Dimensions {
 		}
 	} else if u.showSettings {
 		event.Op(gtx.Ops, &u.keyTag)
-		gtx.Execute(key.FocusCmd{Tag: &u.keyTag})
+		if !gtx.Focused(&u.regionRename.name) && !gtx.Focused(&u.saveDirEditor) {
+			gtx.Execute(key.FocusCmd{Tag: &u.keyTag})
+		}
 		for {
-			e, ok := gtx.Event(key.Filter{Focus: &u.keyTag, Name: key.NameEscape})
+			// No focus tag: Esc must also work while typing in a field.
+			e, ok := gtx.Event(key.Filter{Name: key.NameEscape})
 			if !ok {
 				break
 			}
 			if ke, ok := e.(key.Event); ok && ke.State == key.Press {
+				if u.regionRename.id != "" {
+					u.cancelRegionRename()
+					continue
+				}
 				u.showSettings = false
 				u.hideForEscape()
 			}
@@ -825,6 +850,9 @@ func (u *windowUI) layout(gtx layout.Context, w *app.Window) layout.Dimensions {
 	}
 	u.handlePendingExternalActions(w)
 	u.handleButtons(gtx, w)
+	if !u.showSettings {
+		u.finishRegionRename()
+	}
 	u.handleCopyFormatButtons(gtx)
 	if u.inplace.active {
 		return u.layoutInplace(gtx, w)
@@ -1014,6 +1042,7 @@ func (u *windowUI) lostForeground(foreground bool) bool {
 
 func (u *windowUI) hideToTray(message string, w *app.Window) {
 	u.releaseTransientImageCaches()
+	u.previewSavedRegion("")
 	if err := platformwindows.HideWindowByTitle(windowTitle); err != nil {
 		u.status = "트레이로 숨기기 실패: " + err.Error()
 		return
@@ -1324,6 +1353,7 @@ func (u *windowUI) handleButtons(gtx layout.Context, w *app.Window) {
 			break
 		}
 	}
+	u.handleRegionRename(gtx)
 	for i, option := range afterCaptureOptions {
 		for u.afterCaptureButtons[i].Clicked(gtx) {
 			u.appConfig.AfterCapture = option.value

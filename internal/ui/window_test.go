@@ -738,6 +738,9 @@ func TestRememberRegionStoresAbsoluteCoordinatesAndEnablesIt(t *testing.T) {
 	if saves != 1 || restores != 1 || controller.Mode != workflow.ModeIdle {
 		t.Fatalf("saves=%d restores=%d mode=%v", saves, restores, controller.Mode)
 	}
+	if !u.showSettings || u.regionRename.id != preset.ID {
+		t.Fatal("a new region should be ready to be named")
+	}
 }
 
 func TestSavedRegionCaptureWithoutEditingCopiesNotifiesAndStaysHidden(t *testing.T) {

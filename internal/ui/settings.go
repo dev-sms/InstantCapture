@@ -172,9 +172,23 @@ func (u *windowUI) layoutCaptureSettings(gtx layout.Context) layout.Dimensions {
 				rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					preset := u.appConfig.SavedRegions[index]
 					active := preset.ID == u.appConfig.ActiveSavedRegionID
+					renaming := preset.ID == u.regionRename.id
+					if !u.colorPickerOpen && (u.savedRegionSelectButtons[index].Hovered() || u.savedRegionRenameButtons[index].Hovered() || u.savedRegionDeleteButtons[index].Hovered()) {
+						u.hoveredRegion = preset.ID
+					}
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							if renaming {
+								return u.layoutRegionNameField(gtx)
+							}
 							return toggleButton(u.theme, &u.savedRegionSelectButtons[index], preset.Name+" · "+savedRegionLabel(preset.Region), active).Layout(gtx)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							label := "이름 변경"
+							if renaming {
+								label = "완료"
+							}
+							return neutralButton(u.theme, &u.savedRegionRenameButtons[index], label).Layout(gtx)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return neutralButton(u.theme, &u.savedRegionDeleteButtons[index], "삭제").Layout(gtx)
@@ -182,6 +196,7 @@ func (u *windowUI) layoutCaptureSettings(gtx layout.Context) layout.Dimensions {
 					)
 				}))
 			}
+			rows = append(rows, layout.Rigid(u.barLabel("마우스를 올리면 화면에서 위치를 보여줍니다.", 12, barMuted)))
 			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(6))}.Layout(gtx, rows...)
 		}),
 	)
@@ -192,6 +207,7 @@ func (u *windowUI) ensureSavedRegionButtons() {
 	if len(u.savedRegionSelectButtons) != count {
 		u.savedRegionSelectButtons = make([]widget.Clickable, count)
 		u.savedRegionDeleteButtons = make([]widget.Clickable, count)
+		u.savedRegionRenameButtons = make([]widget.Clickable, count)
 	}
 }
 

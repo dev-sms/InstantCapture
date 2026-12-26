@@ -42,6 +42,7 @@ func (u *windowUI) beginCaptureRequest(w *app.Window, mode string, rememberRegio
 		}
 	}
 	u.captureFromTray = u.trayHidden
+	u.previewSavedRegion("")
 	u.wasForeground = false
 	u.releaseTransientImageCaches()
 	u.imageLoadGeneration++
@@ -373,6 +374,8 @@ func (u *windowUI) handleOverlayResult(result overlayResult, w *app.Window) {
 		u.restoreFromTray(w)
 		u.ensureSavedRegionButtons()
 		u.saveConfigStatus("캡처 좌표를 추가했습니다: " + preset.Name + " · " + savedRegionLabel(preset.Region))
+		u.showSettings = true
+		u.startRegionRename(preset)
 		return
 	}
 	var err error
