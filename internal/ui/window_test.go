@@ -619,6 +619,31 @@ func TestCaptureSnapshotWaitsUntilWindowIsHidden(t *testing.T) {
 	}
 }
 
+func TestCurrentHotkeyCanBeEnteredAgain(t *testing.T) {
+	u := &windowUI{
+		appConfig:    config.Config{Hotkey: "Alt+D"},
+		rebindHotkey: func(hotkey.Binding, func()) error { t.Fatal("unchanged shortcut was registered again"); return nil },
+		saveConfig:   func(config.Config) error { t.Fatal("unchanged shortcut was saved"); return nil },
+	}
+	u.beginHotkeyCapture()
+	u.syncNativeHotkeyCaptureKeys([]string{"Alt"})
+	u.enterCurrentHotkey([]string{"Alt"})
+	if !u.hotkeyCaptureMode || !u.hotkeyCaptureSuppressed.Load() || !strings.Contains(u.hotkeyButtonLabel(), "Alt+D") {
+		t.Fatalf("while held: capture=%v suppressed=%v label=%q", u.hotkeyCaptureMode, u.hotkeyCaptureSuppressed.Load(), u.hotkeyButtonLabel())
+	}
+	u.syncNativeHotkeyCaptureKeys(nil)
+	if u.hotkeyCaptureMode || u.hotkeyCaptureSuppressed.Load() || u.appConfig.Hotkey != "Alt+D" || !strings.Contains(u.toastMessage, "Alt+D") {
+		t.Fatalf("after release: capture=%v hotkey=%q toast=%q", u.hotkeyCaptureMode, u.appConfig.Hotkey, u.toastMessage)
+	}
+
+	// A tap can be over before the hotkey message is handled.
+	u.beginHotkeyCapture()
+	u.enterCurrentHotkey(nil)
+	if u.hotkeyCaptureMode {
+		t.Fatal("quick tap was ignored")
+	}
+}
+
 func TestCaptureWaitsOnlyAfterAppWindowWasOnScreen(t *testing.T) {
 	for _, recent := range []bool{false, true} {
 		flushed, captured := false, false

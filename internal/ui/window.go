@@ -545,12 +545,14 @@ func RunMainWindow(ctx context.Context) error {
 	defer registrar.Close()
 	ui.registrar = registrar
 	ui.rebindHotkey = registrar.RebindCapture
+	sameHotkeyEvents := make(chan struct{}, 1)
 	ui.captureHotkey = func() {
+		events := hotkeyEvents
 		if ui.hotkeyCaptureSuppressed.Load() {
-			return
+			events = sameHotkeyEvents
 		}
 		select {
-		case hotkeyEvents <- struct{}{}:
+		case events <- struct{}{}:
 		default:
 		}
 		w.Invalidate()
@@ -565,6 +567,9 @@ func RunMainWindow(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-sameHotkeyEvents:
+			ui.enterCurrentHotkey(platformwindows.PressedSpecialShortcutKeys())
+			w.Invalidate()
 		case <-hotkeyEvents:
 			if ui.textEditing && !ui.appConfig.HotkeyOpensWindow {
 				ui.closeColorPicker()

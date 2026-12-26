@@ -305,6 +305,27 @@ drained:
 	u.showToast("새 단축키를 눌러주세요")
 }
 
+// enterCurrentHotkey handles the current shortcut being pressed while assigning
+// one. Windows sends a registered shortcut only as a hotkey message, so its main
+// key never arrives as a key event.
+func (u *windowUI) enterCurrentHotkey(pressed []string) {
+	if !u.hotkeyCaptureMode {
+		return
+	}
+	current, ok := hotkey.ParseBinding(u.appConfig.Hotkey)
+	if !ok {
+		return
+	}
+	if len(pressed) == 0 {
+		u.applyHotkeyBinding(current)
+		return
+	}
+	// Accept it on release: ending now would let key repeat start a capture.
+	u.hotkeyCaptureCandidate = current
+	u.hotkeyCaptureHasValue = true
+	u.status = "단축키 입력 중: " + current.Name
+}
+
 func (u *windowUI) cancelHotkeyCapture(message string) {
 	if !u.hotkeyCaptureMode {
 		return
@@ -321,7 +342,8 @@ func (u *windowUI) applyHotkeyBinding(binding hotkey.Binding) {
 		u.hotkeyCaptureMode = false
 		u.resetHotkeyCaptureInput()
 		u.hotkeyCaptureSuppressed.Store(false)
-		u.status = "단축키 유지: " + binding.Name
+		u.status = "지금 쓰는 단축키와 같습니다: " + binding.Name
+		u.showToast(u.status)
 		return
 	}
 	rebind := u.rebindHotkey
