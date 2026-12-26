@@ -110,3 +110,15 @@ func (c *WindowCover) Uncover(show bool) error {
 	}
 	return nil
 }
+
+// DisableWindowAnimation stops Windows from fading the window out when it is
+// hidden. The fade lasts well over 100 ms and would show up in captures.
+func DisableWindowAnimation(hwnd uintptr) error {
+	disabled := int32(1)
+	const transitionsForceDisabled = 3
+	ret, _, _ := windowDwmapi.NewProc("DwmSetWindowAttribute").Call(hwnd, transitionsForceDisabled, uintptr(unsafe.Pointer(&disabled)), unsafe.Sizeof(disabled))
+	if ret != 0 {
+		return fmt.Errorf("disable window animation: HRESULT 0x%08X", uint32(ret))
+	}
+	return nil
+}

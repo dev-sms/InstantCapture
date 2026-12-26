@@ -56,10 +56,11 @@ func (u *windowUI) beginCaptureRequest(w *app.Window, mode string, rememberRegio
 	if rememberRegion || useSavedRegion {
 		mode = "Region"
 	}
+	recentlyOnScreen := time.Since(u.leftScreenAt) < afterimageWindow
 	go func() {
 		done := make(chan captureStartResult, 1)
 		go func() {
-			snapshot, err := u.captureSnapshotAfterHiding()
+			snapshot, err := u.captureSnapshotAfterHiding(recentlyOnScreen)
 			var windowTargets []platformwindows.WindowTarget
 			if err == nil && (mode == "Window" || mode == "Scroll") {
 				windowTargets = platformwindows.VisibleWindowTargets(windowTitle)
@@ -83,9 +84,22 @@ func (u *windowUI) beginCaptureRequest(w *app.Window, mode string, rememberRegio
 	}
 }
 
-func (u *windowUI) captureSnapshotAfterHiding() (workflow.CaptureSnapshot, error) {
+// A window that just left the screen can still show for a few frames.
+const afterimageWindow = time.Second
+
+// captureSnapshotAfterHiding waits only if one of the app's windows is, or just
+// was, on screen. Otherwise it captures at once, so short-lived things such as
+// tooltips are still there.
+func (u *windowUI) captureSnapshotAfterHiding(recentlyOnScreen bool) (workflow.CaptureSnapshot, error) {
 	if u.windowOps != nil {
 		u.windowOps.wait()
+	}
+	visible := u.windowVisible
+	if visible == nil {
+		visible = platformwindows.WindowVisibleByTitle
+	}
+	if !recentlyOnScreen && !visible(windowTitle) {
+		return u.captureSnapshotExternal()
 	}
 	hide := u.hideWindow
 	if hide == nil {
@@ -93,10 +107,6 @@ func (u *windowUI) captureSnapshotAfterHiding() (workflow.CaptureSnapshot, error
 	}
 	if err := hide(windowTitle); err != nil {
 		return workflow.CaptureSnapshot{}, fmt.Errorf("프로그램 숨기기: %w", err)
-	}
-	visible := u.windowVisible
-	if visible == nil {
-		visible = platformwindows.WindowVisibleByTitle
 	}
 	deadline := time.Now().Add(750 * time.Millisecond)
 	for visible(windowTitle) && time.Now().Before(deadline) {
@@ -110,7 +120,7 @@ func (u *windowUI) captureSnapshotAfterHiding() (workflow.CaptureSnapshot, error
 		flush = platformwindows.FlushDesktopComposition
 	}
 	flush()
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(u.hideSettle)
 	return u.captureSnapshotExternal()
 }
 
@@ -308,6 +318,7 @@ func rectangleCoveredByDisplays(rect image.Rectangle, displays []image.Rectangle
 func (u *windowUI) handleOverlayResult(result overlayResult, w *app.Window) {
 	defer u.schedulePostCaptureMemoryCleanup()
 	u.overlayActive = false
+	u.leftScreenAt = time.Now()
 	u.dragging = false
 	if result.err != nil {
 		u.status = "오버레이 오류: " + result.err.Error()

@@ -611,11 +611,39 @@ func TestCaptureSnapshotWaitsUntilWindowIsHidden(t *testing.T) {
 			return workflow.CaptureSnapshot{}, nil
 		},
 	}
-	if _, err := u.captureSnapshotAfterHiding(); err != nil {
+	if _, err := u.captureSnapshotAfterHiding(false); err != nil {
 		t.Fatal(err)
 	}
 	if !captured {
 		t.Fatal("screen capture was not started")
+	}
+}
+
+func TestCaptureWaitsOnlyAfterAppWindowWasOnScreen(t *testing.T) {
+	for _, recent := range []bool{false, true} {
+		flushed, captured := false, false
+		u := &windowUI{
+			hideWindow:      func(string) error { return nil },
+			windowVisible:   func(string) bool { return false },
+			flushDesktop:    func() { flushed = true },
+			captureSnapshot: func() (workflow.CaptureSnapshot, error) { captured = true; return workflow.CaptureSnapshot{}, nil },
+		}
+		if _, err := u.captureSnapshotAfterHiding(recent); err != nil {
+			t.Fatal(err)
+		}
+		if !captured || flushed != recent {
+			t.Fatalf("recently on screen=%v: captured=%v waited=%v", recent, captured, flushed)
+		}
+	}
+}
+
+func TestLeavingTheScreenIsRemembered(t *testing.T) {
+	h := newInplaceHarness(t, inplaceConfig())
+	h.capture(t, image.Rect(250, 20, 350, 80))
+	h.leftScreenAt = time.Time{}
+	h.finishInplace(inplaceDone)
+	if time.Since(h.leftScreenAt) > afterimageWindow {
+		t.Fatal("closing the in-place editor should delay an immediate recapture")
 	}
 }
 

@@ -54,6 +54,10 @@ const (
 	textBackgroundTranslucent = 128
 	focusLossGrace            = 2 * time.Second
 	memoryReleaseDelay        = 250 * time.Millisecond
+	// How long a hidden window can still be seen: a frame or two, or the whole
+	// fade-out when Windows would not turn the animation off.
+	plainHideSettle    = 30 * time.Millisecond
+	animatedHideSettle = 260 * time.Millisecond
 )
 
 type cropHandle uint8
@@ -314,6 +318,8 @@ type windowUI struct {
 	trayHidden              bool
 	hasFocused              bool
 	wasForeground           bool
+	leftScreenAt            time.Time
+	hideSettle              time.Duration
 	trayAvailable           bool
 	suppressFocusLossUntil  time.Time
 	hideToTrayOnEscape      func()
@@ -461,6 +467,7 @@ func RunMainWindow(ctx context.Context) error {
 		freeOSMemory:           debug.FreeOSMemory,
 		exports:                newTaskQueue(),
 		windowOps:              newTaskQueue(),
+		hideSettle:             animatedHideSettle,
 		activeTool:             editor.ToolRectangle,
 		highlightStraight:      true,
 		shaperFont:             editor.TextFontMalgun,
@@ -670,6 +677,9 @@ func (u *windowUI) handleWindowEvent(e event.Event, w *app.Window, ops *op.Ops) 
 	if !u.imageDropAttempted {
 		if hwnd := platformwindows.NativeWindowHandle(e); hwnd != 0 {
 			u.imageDropAttempted = true
+			if platformwindows.DisableWindowAnimation(hwnd) == nil {
+				u.hideSettle = plainHideSettle
+			}
 			u.beginImageDropSetup(w, hwnd)
 		}
 	}
@@ -994,6 +1004,7 @@ func (u *windowUI) hideToTray(message string, w *app.Window) {
 	u.trayHidden = true
 	u.hasFocused = false
 	u.wasForeground = false
+	u.leftScreenAt = time.Now()
 	u.status = message
 	w.Invalidate()
 	u.scheduleOSMemoryRelease(100 * time.Millisecond)

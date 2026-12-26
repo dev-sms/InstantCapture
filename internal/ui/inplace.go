@@ -220,6 +220,7 @@ func (u *windowUI) windowOp(work func() error, done func(error)) {
 
 func (u *windowUI) uncover(show bool) {
 	u.trayHidden = !show
+	u.leftScreenAt = time.Now()
 	u.hasFocused = false
 	u.wasForeground = false
 	if show {
