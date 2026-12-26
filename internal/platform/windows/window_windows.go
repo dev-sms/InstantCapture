@@ -670,6 +670,16 @@ func windowTitle(hwnd uintptr) string {
 	return syscall.UTF16ToString(buf)
 }
 
+func WindowStateByTitle(title string) (visible, minimized bool) {
+	hwnd, err := findWindowByTitle(title)
+	if err != nil {
+		return false, false
+	}
+	shown, _, _ := windowIsWindowVisible.Call(hwnd)
+	iconic, _, _ := coverIsIconic.Call(hwnd)
+	return shown != 0, iconic != 0
+}
+
 func WindowVisibleByTitle(title string) bool {
 	hwnd, err := findWindowByTitle(title)
 	if err != nil {

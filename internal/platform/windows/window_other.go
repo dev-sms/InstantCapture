@@ -29,6 +29,7 @@ func HideWindowByTitle(string) error                        { return nil }
 func FlushDesktopComposition()                              {}
 func RestoreWindowByTitle(string) error                     { return nil }
 func ForegroundIsWindowTitle(string) bool                   { return true }
+func WindowStateByTitle(string) (visible, minimized bool)   { return true, false }
 func WindowVisibleByTitle(string) bool                      { return true }
 func VisibleWindowTargets(string) []WindowTarget            { return nil }
 func CaptureWindowTarget(WindowTarget) (image.Image, error) { return nil, nil }

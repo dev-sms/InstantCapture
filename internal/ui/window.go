@@ -320,6 +320,7 @@ type windowUI struct {
 	trayHidden              bool
 	hasFocused              bool
 	wasForeground           bool
+	wasOpen                 bool
 	leftScreenAt            time.Time
 	hideSettle              time.Duration
 	nextCaptureDelay        int
@@ -649,6 +650,8 @@ func RunMainWindow(ctx context.Context) error {
 				if ui.inplaceLostFocus(platformwindows.ForegroundIsWindowTitle(windowTitle)) {
 					ui.finishInplace(inplaceDone)
 				}
+			} else if ui.shouldHideForMinimize(platformwindows.WindowStateByTitle(windowTitle)) {
+				ui.hideToTray("최소화되어 트레이로 숨겼습니다.", w)
 			} else if uShouldHideForFocusLoss(ui) {
 				ui.hideToTray("포커스를 잃어 트레이로 숨겼습니다.", w)
 			}
@@ -714,7 +717,7 @@ func (u *windowUI) handleWindowEvent(e event.Event, w *app.Window, ops *op.Ops) 
 	case app.DestroyEvent:
 		return true, e.Err
 	case app.ConfigEvent:
-		u.handleConfigEvent(e, w)
+		u.handleConfigEvent(e)
 	case app.FrameEvent:
 		gtx := app.NewContext(ops, e)
 		u.layout(gtx, w)
@@ -991,7 +994,7 @@ func (u *windowUI) layoutDropOverlay(gtx layout.Context) {
 	})
 }
 
-func (u *windowUI) handleConfigEvent(e app.ConfigEvent, w *app.Window) {
+func (u *windowUI) handleConfigEvent(e app.ConfigEvent) {
 	wasFocused := u.hasFocused
 	if e.Config.Focused {
 		u.hasFocused = true
@@ -1004,18 +1007,20 @@ func (u *windowUI) handleConfigEvent(e app.ConfigEvent, w *app.Window) {
 			u.cancelHotkeyCapture("창 포커스가 해제되어 단축키 지정을 취소했습니다.")
 		}
 	}
-	if u.inplace.active {
-		if e.Config.Mode == app.Minimized {
-			u.finishInplace(inplaceDone)
-		}
-		return
-	}
-	if u.overlayActive || u.trayHidden || !u.trayAvailable {
-		return
-	}
-	if u.appConfig.HideOnMinimize && e.Config.Mode == app.Minimized {
-		u.hideToTray("최소화되어 트레이로 숨겼습니다.", w)
-	}
+}
+
+// shouldHideForMinimize reports that the user minimized the window. Gio sends no
+// event for that on Windows, so the state is polled. A window that is still
+// minimized while it is being restored does not count.
+func (u *windowUI) shouldHideForMinimize(visible, minimized bool) bool {
+	wasOpen := u.wasOpen
+	u.wasOpen = visible && (!minimized || wasOpen)
+	return visible && minimized && wasOpen &&
+		u.appConfig.HideOnMinimize &&
+		u.trayAvailable &&
+		!u.trayHidden &&
+		!u.captureActive &&
+		!u.overlayActive
 }
 
 func uShouldHideForFocusLoss(u *windowUI) bool {

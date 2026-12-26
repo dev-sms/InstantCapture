@@ -619,6 +619,36 @@ func TestCaptureSnapshotWaitsUntilWindowIsHidden(t *testing.T) {
 	}
 }
 
+func TestMinimizingHidesToTrayOnce(t *testing.T) {
+	newUI := func() *windowUI {
+		return &windowUI{trayAvailable: true, appConfig: config.Config{HideOnMinimize: true}}
+	}
+	u := newUI()
+	if u.shouldHideForMinimize(true, true) {
+		t.Fatal("a window that is still being restored was hidden again")
+	}
+	u.shouldHideForMinimize(true, false)
+	if !u.shouldHideForMinimize(true, true) {
+		t.Fatal("minimizing did not hide the window")
+	}
+	if u.shouldHideForMinimize(false, true) || u.shouldHideForMinimize(true, true) {
+		t.Fatal("hidden again before it was open")
+	}
+	for name, change := range map[string]func(*windowUI){
+		"setting off": func(u *windowUI) { u.appConfig.HideOnMinimize = false },
+		"no tray":     func(u *windowUI) { u.trayAvailable = false },
+		"capturing":   func(u *windowUI) { u.captureActive = true },
+		"selecting":   func(u *windowUI) { u.overlayActive = true },
+	} {
+		u := newUI()
+		change(u)
+		u.shouldHideForMinimize(true, false)
+		if u.shouldHideForMinimize(true, true) {
+			t.Errorf("%s: window was hidden", name)
+		}
+	}
+}
+
 func TestCurrentHotkeyCanBeEnteredAgain(t *testing.T) {
 	u := &windowUI{
 		appConfig:    config.Config{Hotkey: "Alt+D"},
