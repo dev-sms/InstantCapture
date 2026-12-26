@@ -736,6 +736,9 @@ func (u *windowUI) syncCanvasPointer(viewport coords.Viewport, bounds image.Rect
 	u.canvasPointerIn = inside && u.controller.Mode == workflow.ModeEditing
 }
 
+// drawToolCursorPreview shows a disc exactly as wide as the stroke the tool will
+// draw. Tools that draw a shape add a small badge instead of a miniature shape,
+// whose size could be mistaken for the stroke width.
 func (u *windowUI) drawToolCursorPreview(ops *op.Ops, scale float64) {
 	spec, ok := u.currentToolCursor()
 	if !ok {
@@ -745,62 +748,10 @@ func (u *windowUI) drawToolCursorPreview(ops *op.Ops, scale float64) {
 		scale = 1
 	}
 	screenUnit := float32(1 / scale)
+	center := f32.Pt(float32(spec.Center.X), float32(spec.Center.Y))
 	white := color.NRGBA{R: 255, G: 255, B: 255, A: 210}
-
-	// Shape cursors keep the tool recognizable at any width: they stop growing at
-	// a readable size, and a ring shows the real width beyond that.
-	half := max(9*screenUnit, min(spec.Width, 26*screenUnit))
-	stroke := min(spec.Width, half/2)
-	shape := rectToEditorRect(cursorEllipse(spec.Center, half))
-	switch spec.Tool {
-	case editor.ToolRectangle, editor.ToolTriangle, editor.ToolCircle, editor.ToolArrow:
-		if spec.Width/2 > half*1.2 {
-			ring := clip.Ellipse(cursorEllipse(spec.Center, spec.Width/2)).Path(ops)
-			paint.FillShape(ops, white, clip.Stroke{Path: ring, Width: 3 * screenUnit}.Op())
-			paint.FillShape(ops, spec.Color, clip.Stroke{Path: ring, Width: screenUnit}.Op())
-		}
-	}
-
-	switch spec.Tool {
-	case editor.ToolPen, editor.ToolLine, editor.ToolHighlight, editor.ToolMosaic:
-		radius := spec.Width / 2
-		fill := spec.Color
-		if spec.Tool == editor.ToolHighlight {
-			// Show the real opacity while it is being tuned.
-			if fill.A > 110 && !u.brushAdjust.Active {
-				fill.A = 110
-			}
-		} else {
-			fill.A = 45
-		}
-		if spec.Tool != editor.ToolMosaic {
-			paint.FillShape(ops, fill, clip.Ellipse(cursorEllipse(spec.Center, radius)).Op(ops))
-		}
-		outlineRadius := float32(math.Max(float64(radius), float64(4*screenUnit)))
-		outline := clip.Ellipse(cursorEllipse(spec.Center, outlineRadius)).Path(ops)
-		outlineColor := spec.Color
-		outlineColor.A = 255
-		paint.FillShape(ops, white, clip.Stroke{Path: outline, Width: 2 * screenUnit}.Op())
-		paint.FillShape(ops, outlineColor, clip.Stroke{Path: outline, Width: screenUnit}.Op())
-	case editor.ToolRectangle:
-		drawStrokeRect(ops, shape, white, stroke+2*screenUnit)
-		drawStrokeRect(ops, shape, spec.Color, stroke)
-	case editor.ToolTriangle:
-		drawStrokeTriangle(ops, shape, white, stroke+2*screenUnit)
-		drawStrokeTriangle(ops, shape, spec.Color, stroke)
-	case editor.ToolCircle:
-		drawStrokeEllipse(ops, shape.ImageRect(), white, stroke+2*screenUnit)
-		drawStrokeEllipse(ops, shape.ImageRect(), spec.Color, stroke)
-	case editor.ToolArrow:
-		start := editor.Point{X: shape.Min.X, Y: shape.Max.Y}
-		end := editor.Point{X: shape.Max.X, Y: shape.Min.Y}
-		stroke = min(stroke, half/3)
-		head := float64(half) * 1.1
-		drawArrowWithHeadLength(ops, start, end, white, stroke+2*screenUnit, head)
-		drawArrowWithHeadLength(ops, start, end, spec.Color, stroke, head)
-	case editor.ToolText:
+	if spec.Tool == editor.ToolText {
 		// Text has no stroke, so this cursor has a fixed size and its own color.
-		center := f32.Pt(float32(spec.Center.X), float32(spec.Center.Y))
 		extent := 10 * screenUnit
 		for _, line := range []struct {
 			color color.NRGBA
@@ -809,7 +760,63 @@ func (u *windowUI) drawToolCursorPreview(ops *op.Ops, scale float64) {
 			drawIconLine(ops, center.Add(f32.Pt(-extent, -extent)), center.Add(f32.Pt(extent, -extent)), line.color, line.width)
 			drawIconLine(ops, center.Add(f32.Pt(0, -extent)), center.Add(f32.Pt(0, extent)), line.color, line.width)
 		}
+		return
 	}
+
+	radius := spec.Width / 2
+	solid := spec.Color
+	solid.A = 255
+	fill := spec.Color
+	switch {
+	case spec.Tool == editor.ToolMosaic:
+		fill.A = 0 // The hover preview already shows the mosaic itself.
+	case spec.Tool == editor.ToolHighlight:
+		// Show the real opacity while it is being tuned.
+		if fill.A > 110 && !u.brushAdjust.Active {
+			fill.A = 110
+		}
+	case u.brushAdjust.Active:
+		fill.A = 150
+	default:
+		fill.A = 45
+	}
+	if radius < 4*screenUnit && spec.Tool != editor.ToolHighlight {
+		paint.FillShape(ops, solid, clip.Outline{Path: circlePath(ops, center, radius)}.Op())
+	} else {
+		if fill.A > 0 {
+			paint.FillShape(ops, fill, clip.Outline{Path: circlePath(ops, center, radius)}.Op())
+		}
+		// Both rings stay inside the disc so its edge is the edge of the stroke.
+		paint.FillShape(ops, white, clip.Stroke{Path: circlePath(ops, center, radius-2*screenUnit), Width: screenUnit}.Op())
+		paint.FillShape(ops, solid, clip.Stroke{Path: circlePath(ops, center, radius-0.75*screenUnit), Width: 1.5 * screenUnit}.Op())
+	}
+
+	switch spec.Tool {
+	case editor.ToolRectangle, editor.ToolTriangle, editor.ToolCircle, editor.ToolArrow:
+		offset := max(radius*math.Sqrt2/2, 5*screenUnit) + 4*screenUnit
+		defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(screenUnit, screenUnit)).Offset(center.Add(f32.Pt(offset, offset)))).Push(ops).Pop()
+		fillRounded(ops, image.Pt(20, 20), 6, barBackground)
+		defer op.Offset(image.Pt(2, 2)).Push(ops).Pop()
+		drawGlyph(ops, string(spec.Tool), 16, barText)
+	}
+}
+
+// circlePath takes fractional sizes; clip.Ellipse rounds to whole pixels, which
+// is visible once the canvas is zoomed in.
+func circlePath(ops *op.Ops, center f32.Point, radius float32) clip.PathSpec {
+	radius = max(radius, 0.1)
+	var path clip.Path
+	path.Begin(ops)
+	// Four curves: a single full-circle Arc leaves a stray line at its seam.
+	const kappa = 0.5522848
+	at := func(x, y float32) f32.Point { return center.Add(f32.Pt(x*radius, y*radius)) }
+	path.MoveTo(at(1, 0))
+	path.CubeTo(at(1, kappa), at(kappa, 1), at(0, 1))
+	path.CubeTo(at(-kappa, 1), at(-1, kappa), at(-1, 0))
+	path.CubeTo(at(-1, -kappa), at(-kappa, -1), at(0, -1))
+	path.CubeTo(at(kappa, -1), at(1, -kappa), at(1, 0))
+	path.Close()
+	return path.End()
 }
 
 func cursorEllipse(center editor.Point, radius float32) image.Rectangle {
