@@ -50,6 +50,12 @@ The binaries are not code-signed, so SmartScreen or security software may warn. 
 
 Quick copy mode (`빠른 복사 모드`) copies as soon as you select an area, with no editor and no file. Turn it on from the tray menu, the settings, or the right-click menu.
 
+### Delayed capture
+
+Use this for things that close when you press the hotkey, such as context menus. Choose `3초 뒤 캡처` (capture in 3 seconds) from the tray menu or the capture mode menu in the editor window, then open the menu while the number counts down. Pressing the hotkey during the wait captures at once. To wait on every hotkey capture, set a delay under `캡처 지연` in the settings.
+
+A hotkey that includes `Alt` closes open menus as soon as `Alt` is pressed. If you often capture menus, choose one without it, such as `PrintScreen`.
+
 ### Scroll capture
 
 Drag over the part of a window to capture. InstantCapture scrolls down, stitches the result, and returns to where the page was. Press `Esc` to cancel. The result is taller than the screen, so it opens in the editor window.
@@ -83,7 +89,7 @@ The editor window adds:
 
 - **After capture (`캡처 후`):** edit over the screen (default), open the editor window, or process without a window.
 - **Text (`텍스트`):** the font, size, and color new text starts with.
-- **Saved regions (`화면 좌표 추가`):** store areas you capture often. With `기억한 좌표를 바로 캡처하기` on, the hotkey captures the selected region immediately.
+- **Saved regions (`화면 좌표 추가`):** store areas you capture often. You can name a region right after adding it, or later with `이름 변경` (rename). Point at one in the list to see it outlined on the screen. With `기억한 좌표를 바로 캡처하기` on, the hotkey captures the selected region immediately.
 - **Auto-save (`자동 저장`):** a switch at the top of the editor window. It is on for new installs and saves to `Pictures\Screenshots` by default.
 
 Settings are saved as `config.json` next to the executable. If that file cannot be read, it is kept as `config.broken-<time>.json` and the app starts with default settings.
