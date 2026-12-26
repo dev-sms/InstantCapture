@@ -378,7 +378,17 @@ func (u *windowUI) applyHotkeyBinding(binding hotkey.Binding) {
 	u.hotkeyCaptureSuppressed.Store(false)
 	u.appConfig = nextConfig
 	u.status = "단축키 변경: " + binding.Name
+	if hotkeyClosesMenus(binding.Name) {
+		u.showToastDetail(u.status, "Alt를 누르면 열려 있던 우클릭 메뉴가 닫힙니다")
+		return
+	}
 	u.showToast(u.status)
+}
+
+// hotkeyClosesMenus reports whether the shortcut uses Alt, which makes Windows
+// close an open menu before the rest of the shortcut is pressed.
+func hotkeyClosesMenus(name string) bool {
+	return slices.Contains(strings.Split(name, "+"), "Alt")
 }
 
 func hotkeyBindingFromKeyEvent(ke key.Event) (hotkey.Binding, bool) {

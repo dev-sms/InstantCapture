@@ -8,6 +8,7 @@ const (
 	EventShow Event = iota + 1
 	EventQuit
 	EventQuickCopy
+	EventDelayedCapture
 )
 
 type Tray struct{}

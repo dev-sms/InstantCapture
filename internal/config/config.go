@@ -45,6 +45,7 @@ type Config struct {
 	EditAfterCapture    *bool               `json:"edit_after_capture,omitempty"`
 	AfterCapture        string              `json:"after_capture"`
 	QuickCopy           bool                `json:"quick_copy"`
+	CaptureDelay        int                 `json:"capture_delay"`
 	SavedRegionEnabled  bool                `json:"saved_region_enabled"`
 	SavedRegion         ScreenRegion        `json:"saved_region,omitempty"`
 	SavedRegions        []SavedRegionPreset `json:"saved_regions,omitempty"`
@@ -170,6 +171,9 @@ func Load() (Config, error) {
 	}
 	if cfg.MosaicWidth < MinMosaicWidth || cfg.MosaicWidth > MaxMosaicWidth {
 		cfg.MosaicWidth = Default().MosaicWidth
+	}
+	if cfg.CaptureDelay < 0 || cfg.CaptureDelay > 10 {
+		cfg.CaptureDelay = 0
 	}
 	if cfg.TextSize < 1 || cfg.TextSize > 512 {
 		cfg.TextSize = Default().TextSize

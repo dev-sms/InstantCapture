@@ -19,6 +19,7 @@ const (
 	EventShow Event = iota + 1
 	EventQuit
 	EventQuickCopy
+	EventDelayedCapture
 )
 
 const (
@@ -50,7 +51,8 @@ const (
 	trayCommandOpen = 1001
 	trayCommandQuit = 1002
 
-	trayCommandQuickCopy = 1003
+	trayCommandQuickCopy      = 1003
+	trayCommandDelayedCapture = 1004
 )
 
 var (
@@ -329,6 +331,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				t.emit(EventShow)
 			}
 			return 0
+		case trayCommandDelayedCapture:
+			if t := current(); t != nil {
+				t.emit(EventDelayedCapture)
+			}
+			return 0
 		case trayCommandQuickCopy:
 			if t := current(); t != nil {
 				t.emit(EventQuickCopy)
@@ -380,6 +387,8 @@ func showContextMenu(hwnd uintptr) {
 	openText, _ := windows.UTF16PtrFromString("열기")
 	quitText, _ := windows.UTF16PtrFromString("종료")
 	procAppendMenuW.Call(menu, uintptr(mfString), uintptr(trayCommandOpen), uintptr(unsafe.Pointer(openText)))
+	delayedText, _ := windows.UTF16PtrFromString("3초 뒤 캡처")
+	procAppendMenuW.Call(menu, uintptr(mfString), uintptr(trayCommandDelayedCapture), uintptr(unsafe.Pointer(delayedText)))
 	quickCopyText, _ := windows.UTF16PtrFromString("빠른 복사 모드 (저장 안 함)")
 	quickCopyFlags := uintptr(mfString)
 	if t := current(); t != nil && t.quickCopy.Load() {

@@ -57,7 +57,17 @@ func (u *windowUI) beginCaptureRequest(w *app.Window, mode string, rememberRegio
 		mode = "Region"
 	}
 	recentlyOnScreen := time.Since(u.leftScreenAt) < afterimageWindow
+	delay := u.captureDelaySeconds(rememberRegion)
+	var skip chan struct{}
+	if delay > 0 {
+		skip = make(chan struct{}, 1)
+		recentlyOnScreen = true // The window and the countdown leave just before.
+	}
+	u.captureDelaySkip = skip
 	go func() {
+		if delay > 0 {
+			u.waitCaptureDelay(delay, skip)
+		}
 		done := make(chan captureStartResult, 1)
 		go func() {
 			snapshot, err := u.captureSnapshotAfterHiding(recentlyOnScreen)
@@ -133,6 +143,7 @@ func (u *windowUI) captureSnapshotExternal() (workflow.CaptureSnapshot, error) {
 
 func (u *windowUI) handleCaptureStartResult(result captureStartResult, w *app.Window) {
 	u.captureActive = false
+	u.captureDelaySkip = nil
 	if result.err != nil {
 		u.status = "캡처 실패: " + result.err.Error()
 		u.restoreFromTray(w)

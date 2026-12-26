@@ -320,6 +320,12 @@ type windowUI struct {
 	wasForeground           bool
 	leftScreenAt            time.Time
 	hideSettle              time.Duration
+	nextCaptureDelay        int
+	captureDelaySkip        chan struct{}
+	delayTick               time.Duration
+	showCountdown           func(int) countdownNotice
+	delayedCaptureButton    widget.Clickable
+	captureDelayButtons     [len(captureDelayOptions)]widget.Clickable
 	trayAvailable           bool
 	suppressFocusLossUntil  time.Time
 	hideToTrayOnEscape      func()
@@ -468,6 +474,7 @@ func RunMainWindow(ctx context.Context) error {
 		exports:                newTaskQueue(),
 		windowOps:              newTaskQueue(),
 		hideSettle:             animatedHideSettle,
+		showCountdown:          showCountdownNotice,
 		activeTool:             editor.ToolRectangle,
 		highlightStraight:      true,
 		shaperFont:             editor.TextFontMalgun,
@@ -571,6 +578,9 @@ func RunMainWindow(ctx context.Context) error {
 			ui.enterCurrentHotkey(platformwindows.PressedSpecialShortcutKeys())
 			w.Invalidate()
 		case <-hotkeyEvents:
+			if ui.skipCaptureDelay() {
+				continue
+			}
 			if ui.textEditing && !ui.appConfig.HotkeyOpensWindow {
 				ui.closeColorPicker()
 				ui.pendingCapture = true
@@ -636,6 +646,8 @@ func RunMainWindow(ctx context.Context) error {
 			switch event {
 			case tray.EventShow:
 				ui.restoreFromTray(w)
+			case tray.EventDelayedCapture:
+				ui.beginDelayedCapture(w)
 			case tray.EventQuickCopy:
 				ui.toggleQuickCopyFromTray()
 				w.Invalidate()
@@ -1316,6 +1328,16 @@ func (u *windowUI) handleButtons(gtx layout.Context, w *app.Window) {
 		for u.afterCaptureButtons[i].Clicked(gtx) {
 			u.appConfig.AfterCapture = option.value
 			u.saveConfigStatus("캡처 후 동작: " + option.label)
+		}
+	}
+	for u.delayedCaptureButton.Clicked(gtx) {
+		u.showModeDropdown = false
+		u.beginDelayedCapture(w)
+	}
+	for i, seconds := range captureDelayOptions {
+		for u.captureDelayButtons[i].Clicked(gtx) {
+			u.appConfig.CaptureDelay = seconds
+			u.saveConfigStatus("캡처 지연: " + captureDelayLabel(seconds))
 		}
 	}
 	for u.quickCopyButton.Clicked(gtx) {

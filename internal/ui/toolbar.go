@@ -383,6 +383,7 @@ func (u *windowUI) layoutModeMenu(gtx layout.Context, top int) {
 	for i, mode := range modes {
 		entries[i] = menuEntry{button: &u.captureModeItems[i], label: modeLabel(mode), active: u.appConfig.CaptureMode == mode}
 	}
+	entries = append(entries, menuEntry{button: &u.delayedCaptureButton, label: fmt.Sprintf("%d초 뒤 캡처", oneShotDelay)})
 	at := image.Pt(gtx.Dp(unit.Dp(12)), top+gtx.Dp(unit.Dp(6)))
 	u.layoutMenu(gtx, at, 180, entries, &u.editBar.modeTag, func() { u.showModeDropdown = false })
 }

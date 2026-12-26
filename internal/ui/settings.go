@@ -93,6 +93,15 @@ func (u *windowUI) layoutSettings(gtx layout.Context) layout.Dimensions {
 	})
 }
 
+var captureDelayOptions = [...]int{0, 3, 5}
+
+func captureDelayLabel(seconds int) string {
+	if seconds == 0 {
+		return "없음"
+	}
+	return fmt.Sprintf("%d초", seconds)
+}
+
 var afterCaptureOptions = []struct{ value, label string }{
 	{config.AfterCaptureInplace, "선택 화면에서 편집"},
 	{config.AfterCaptureEditor, "편집창 열기"},
@@ -124,6 +133,20 @@ func (u *windowUI) layoutCaptureSettings(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: axis, Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx, after...)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.layoutSettingsControlLabel(gtx, "캡처 지연")
+			})}
+			for i, seconds := range captureDelayOptions {
+				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return toggleButton(u.theme, &u.captureDelayButtons[i], captureDelayLabel(seconds), u.appConfig.CaptureDelay == seconds).Layout(gtx)
+				}))
+			}
+			if !settingsPreviewStacked(gtx) {
+				children = append(children, layout.Rigid(u.barLabel("그동안 메뉴를 열 수 있습니다. 단축키를 다시 누르면 바로 찍습니다.", 12, barMuted)))
+			}
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(8))}.Layout(gtx, children...)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return u.layoutSettingsSwitch(gtx, &u.quickCopyButton, "빠른 복사 모드: 편집과 저장 없이 복사만 하기", u.appConfig.QuickCopy)
@@ -242,6 +265,15 @@ func (u *windowUI) layoutGeneralSettings(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = 0
 				return toggleButton(u.theme, &u.hotkeyButton, u.hotkeyButtonLabel(), u.hotkeyCaptureMode).Layout(gtx)
 			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if !hotkeyClosesMenus(u.appConfig.Hotkey) {
+				return layout.Dimensions{}
+			}
+			label := material.Body2(u.theme, "Alt를 누르면 열려 있던 우클릭 메뉴가 닫힙니다. 메뉴를 찍으려면 PrintScreen처럼 Alt가 없는 단축키나 캡처 지연을 쓰세요.")
+			label.TextSize = unit.Sp(12)
+			label.Color = color.NRGBA{R: 250, G: 204, B: 100, A: 255}
+			return label.Layout(gtx)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return u.layoutSettingsSwitch(gtx, &u.hotkeyActionButton, "단축키를 누르면 캡처 대신 편집창 열기", u.appConfig.HotkeyOpensWindow)
