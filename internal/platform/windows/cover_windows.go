@@ -27,6 +27,9 @@ var (
 	coverSetWindowPos       = windowUser32.NewProc("SetWindowPos")
 	coverGetWindowPlacement = windowUser32.NewProc("GetWindowPlacement")
 	coverSetWindowPlacement = windowUser32.NewProc("SetWindowPlacement")
+	coverIsIconic           = windowUser32.NewProc("IsIconic")
+	coverShowWindow         = windowUser32.NewProc("ShowWindow")
+	coverSetWindowAttribute = windowDwmapi.NewProc("DwmSetWindowAttribute")
 )
 
 type coverPlacement struct {
@@ -59,6 +62,11 @@ func (c *WindowCover) Cover(rect image.Rectangle) error {
 	if err != nil {
 		return err
 	}
+	if iconic, _, _ := coverIsIconic.Call(hwnd); iconic != 0 {
+		if err := unminimizeHidden(hwnd); err != nil {
+			return err
+		}
+	}
 	if !c.covering {
 		c.placement = coverPlacement{Length: uint32(unsafe.Sizeof(coverPlacement{}))}
 		if ret, _, err := coverGetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&c.placement))); ret == 0 {
@@ -74,6 +82,9 @@ func (c *WindowCover) Cover(rect image.Rectangle) error {
 		coverNoActivate|coverFrameChanged)
 	if ret == 0 {
 		return fmt.Errorf("cover screen: %w", err)
+	}
+	if got := coverWindowRect(hwnd); got != rect {
+		return fmt.Errorf("cover screen: window is at %v instead of %v", got, rect)
 	}
 	windowShowWindowAsync.Call(hwnd, uintptr(swShow))
 	windowSetForegroundWindow.Call(hwnd)
@@ -111,12 +122,41 @@ func (c *WindowCover) Uncover(show bool) error {
 	return nil
 }
 
+// unminimizeHidden leaves a minimized window hidden at its normal position.
+// Windows ignores moves of a minimized window, and only showing it ends that
+// state, so the window is cloaked meanwhile.
+func unminimizeHidden(hwnd uintptr) error {
+	const cloak, showNoActivate = 13, 4
+	setCloaked := func(value int32) {
+		coverSetWindowAttribute.Call(hwnd, cloak, uintptr(unsafe.Pointer(&value)), unsafe.Sizeof(value))
+	}
+	placement := coverPlacement{Length: uint32(unsafe.Sizeof(coverPlacement{}))}
+	if ret, _, err := coverGetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&placement))); ret == 0 {
+		return fmt.Errorf("read minimized window placement: %w", err)
+	}
+	placement.Flags = 0
+	placement.ShowCmd = showNoActivate
+	setCloaked(1)
+	defer setCloaked(0)
+	if ret, _, err := coverSetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&placement))); ret == 0 {
+		return fmt.Errorf("restore minimized window: %w", err)
+	}
+	coverShowWindow.Call(hwnd, swHide)
+	return nil
+}
+
+func coverWindowRect(hwnd uintptr) image.Rectangle {
+	var r windowRect
+	windowGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	return image.Rect(int(r.Left), int(r.Top), int(r.Right), int(r.Bottom))
+}
+
 // DisableWindowAnimation stops Windows from fading the window out when it is
 // hidden. The fade lasts well over 100 ms and would show up in captures.
 func DisableWindowAnimation(hwnd uintptr) error {
 	disabled := int32(1)
 	const transitionsForceDisabled = 3
-	ret, _, _ := windowDwmapi.NewProc("DwmSetWindowAttribute").Call(hwnd, transitionsForceDisabled, uintptr(unsafe.Pointer(&disabled)), unsafe.Sizeof(disabled))
+	ret, _, _ := coverSetWindowAttribute.Call(hwnd, transitionsForceDisabled, uintptr(unsafe.Pointer(&disabled)), unsafe.Sizeof(disabled))
 	if ret != 0 {
 		return fmt.Errorf("disable window animation: HRESULT 0x%08X", uint32(ret))
 	}
