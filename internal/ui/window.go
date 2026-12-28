@@ -299,6 +299,7 @@ type windowUI struct {
 	hotkeyCaptureNativeKeys []string
 	hotkeyCaptureCandidate  hotkey.Binding
 	hotkeyCaptureHasValue   bool
+	hotkeyCapturePeak       []string
 	hotkeyCaptureInvalid    bool
 	hotkeyCaptureSuppressed atomic.Bool
 	hotkeyEvents            chan struct{}

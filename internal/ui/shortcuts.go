@@ -12,6 +12,7 @@ import (
 	"instantcapture/internal/config"
 	"instantcapture/internal/editor"
 	"instantcapture/internal/hotkey"
+	platformwindows "instantcapture/internal/platform/windows"
 )
 
 func (u *windowUI) handleShortcuts(gtx layout.Context) {
@@ -301,6 +302,7 @@ func (u *windowUI) beginHotkeyCapture() {
 drained:
 	u.hotkeyCaptureMode = true
 	u.resetHotkeyCaptureInput()
+	platformwindows.PressedSpecialShortcutKeys() // Forget taps from before.
 	u.status = "새 단축키를 눌러주세요. Esc로 취소할 수 있습니다."
 	u.showToast("새 단축키를 눌러주세요")
 }
@@ -323,6 +325,9 @@ func (u *windowUI) enterCurrentHotkey(pressed []string) {
 	// Accept it on release: ending now would let key repeat start a capture.
 	u.hotkeyCaptureCandidate = current
 	u.hotkeyCaptureHasValue = true
+	u.hotkeyCapturePeak = strings.Split(current.Name, "+")
+	u.hotkeyCaptureNativeKeys = pressed // Letting go of these is the release.
+	u.refreshHotkeyCapturePressed()
 	u.status = "단축키 입력 중: " + current.Name
 }
 
@@ -352,7 +357,9 @@ func (u *windowUI) applyHotkeyBinding(binding hotkey.Binding) {
 	}
 	if rebind != nil {
 		if err := rebind(binding, u.captureHotkey); err != nil {
+			u.resetHotkeyCaptureInput()
 			u.status = "단축키 변경 실패: " + err.Error()
+			u.showToastDetail("단축키 변경 실패: "+binding.Name, "다른 프로그램이 쓰는 조합일 수 있습니다")
 			return
 		}
 	}
@@ -434,6 +441,7 @@ func (u *windowUI) resetHotkeyCaptureInput() {
 	u.hotkeyCaptureCandidate = hotkey.Binding{}
 	u.hotkeyCaptureHasValue = false
 	u.hotkeyCaptureInvalid = false
+	u.hotkeyCapturePeak = nil
 }
 
 func (u *windowUI) refreshHotkeyCapturePressed() {
@@ -448,6 +456,11 @@ func (u *windowUI) refreshHotkeyCapturePressed() {
 }
 
 func (u *windowUI) updateHotkeyCapturePreview() {
+	if u.hotkeyCaptureHasValue && !slices.ContainsFunc(u.hotkeyCapturePressed, func(name string) bool {
+		return !slices.Contains(u.hotkeyCapturePeak, name)
+	}) {
+		return // Keys are only being let go; their order must not shrink the combination.
+	}
 	if invalidCapturedKeys(u.hotkeyCapturePressed) {
 		u.hotkeyCaptureInvalid = true
 		u.hotkeyCaptureCandidate = hotkey.Binding{}
@@ -464,6 +477,7 @@ func (u *windowUI) updateHotkeyCapturePreview() {
 	if binding, ok := bindingFromCapturedKeys(u.hotkeyCapturePressed); ok {
 		u.hotkeyCaptureCandidate = binding
 		u.hotkeyCaptureHasValue = true
+		u.hotkeyCapturePeak = u.hotkeyCapturePressed
 		u.status = "단축키 입력 중: " + binding.Name
 		return
 	}

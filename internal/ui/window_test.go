@@ -649,6 +649,83 @@ func TestMinimizingHidesToTrayOnce(t *testing.T) {
 	}
 }
 
+func TestReleaseOrderDoesNotShrinkHotkey(t *testing.T) {
+	newUI := func() *windowUI {
+		u := &windowUI{
+			appConfig:    config.Config{Hotkey: "Alt+D"},
+			rebindHotkey: func(hotkey.Binding, func()) error { return nil },
+			saveConfig:   func(config.Config) error { return nil },
+		}
+		u.beginHotkeyCapture()
+		return u
+	}
+	event := func(u *windowUI, name key.Name, modifiers key.Modifiers, state key.State) {
+		u.handleHotkeyCaptureKey(key.Event{Name: name, Modifiers: modifiers, State: state})
+	}
+
+	u := newUI()
+	event(u, key.NameCtrl, key.ModCtrl, key.Press)
+	event(u, key.NameShift, key.ModCtrl|key.ModShift, key.Press)
+	for _, keys := range [][]string{{"Ctrl", "Shift"}, {"Ctrl", "Shift", "PrintScreen"}, {"Shift", "PrintScreen"}, {"PrintScreen"}, nil} {
+		u.syncNativeHotkeyCaptureKeys(keys)
+	}
+	if u.appConfig.Hotkey != "Ctrl+Shift+PrintScreen" {
+		t.Fatalf("hotkey = %q", u.appConfig.Hotkey)
+	}
+
+	u = newUI()
+	event(u, key.NameCtrl, key.ModCtrl, key.Press)
+	event(u, key.NameShift, key.ModCtrl|key.ModShift, key.Press)
+	event(u, key.NameF9, key.ModCtrl|key.ModShift, key.Press)
+	event(u, key.NameCtrl, key.ModShift, key.Release)
+	event(u, key.NameF9, key.ModShift, key.Press) // Key repeat.
+	event(u, key.NameShift, 0, key.Release)
+	event(u, key.NameF9, 0, key.Release)
+	if u.appConfig.Hotkey != "Ctrl+Shift+F9" {
+		t.Fatalf("hotkey = %q", u.appConfig.Hotkey)
+	}
+
+	// Another main key pressed while the modifiers are held replaces the first.
+	u = newUI()
+	event(u, key.NameCtrl, key.ModCtrl, key.Press)
+	event(u, "X", key.ModCtrl, key.Press)
+	event(u, "X", key.ModCtrl, key.Release)
+	event(u, "C", key.ModCtrl, key.Press)
+	event(u, "C", key.ModCtrl, key.Release)
+	event(u, key.NameCtrl, 0, key.Release)
+	if u.appConfig.Hotkey != "Ctrl+C" {
+		t.Fatalf("hotkey = %q", u.appConfig.Hotkey)
+	}
+}
+
+func TestRejectedHotkeyIsReportedAndCanBeRetried(t *testing.T) {
+	taken := true
+	u := &windowUI{
+		appConfig: config.Config{Hotkey: "Alt+D"},
+		rebindHotkey: func(hotkey.Binding, func()) error {
+			if taken {
+				return errors.New("already registered")
+			}
+			return nil
+		},
+		saveConfig: func(config.Config) error { return nil },
+	}
+	u.beginHotkeyCapture()
+	tap := func() {
+		u.syncNativeHotkeyCaptureKeys([]string{"PrintScreen"})
+		u.syncNativeHotkeyCaptureKeys(nil)
+	}
+	tap()
+	if !u.hotkeyCaptureMode || !strings.Contains(u.toastTitle, "PrintScreen") {
+		t.Fatalf("capture=%v toast=%q", u.hotkeyCaptureMode, u.toastTitle)
+	}
+	taken = false
+	tap()
+	if u.appConfig.Hotkey != "PrintScreen" {
+		t.Fatalf("hotkey = %q", u.appConfig.Hotkey)
+	}
+}
+
 func TestCurrentHotkeyCanBeEnteredAgain(t *testing.T) {
 	u := &windowUI{
 		appConfig:    config.Config{Hotkey: "Alt+D"},

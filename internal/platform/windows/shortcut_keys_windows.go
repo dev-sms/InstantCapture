@@ -14,6 +14,9 @@ const (
 
 var shortcutGetAsyncKeyState = windowUser32.NewProc("GetAsyncKeyState")
 
+// PressedSpecialShortcutKeys polls keys that do not all reach the window as key
+// events. A main key tapped and released since the last call counts as pressed
+// once, as PrintScreen can be shorter than the polling interval.
 func PressedSpecialShortcutKeys() []string {
 	keys := make([]string, 0, 6)
 	for _, item := range []struct {
@@ -28,14 +31,11 @@ func PressedSpecialShortcutKeys() []string {
 		{vk: vkPause, name: "Pause"},
 		{vk: vkBackspace, name: "Backspace"},
 	} {
-		if asyncKeyDown(item.vk) {
+		state, _, _ := shortcutGetAsyncKeyState.Call(uintptr(item.vk))
+		modifier := item.vk == vkControl || item.vk == vkMenu || item.vk == vkShift
+		if state&0x8000 != 0 || !modifier && state&1 != 0 {
 			keys = append(keys, item.name)
 		}
 	}
 	return keys
-}
-
-func asyncKeyDown(vk int) bool {
-	state, _, _ := shortcutGetAsyncKeyState.Call(uintptr(vk))
-	return state&0x8000 != 0
 }
