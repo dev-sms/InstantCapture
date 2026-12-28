@@ -29,8 +29,8 @@ func TestRotationGestureZoomPanHistory(t *testing.T) {
 		u := &windowUI{controller: c, canvasZoom: scale, canvasPan: image.Pt(-30, 15), canvasSourceSize: src.Bounds().Size()}
 		before := u.captureCanvasView()
 		viewport := coords.Viewport{Source: src.Bounds(), View: image.Rect(-30, 50, -30+int(240*scale), 50+int(120*scale)), Scale: scale}
-		rect := rotationHandleRect(viewport, c.VisibleCropRect())
-		start := f32.Pt(float32(rect.Min.X+9), float32(rect.Min.Y+9))
+		rect := rotationHandleRect(unit.Metric{}, viewport, c.VisibleCropRect())
+		start := layout.FPt(rect.Min.Add(rect.Size().Div(2)))
 		router := new(input.Router)
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
 		if !u.handleRotationPointer(gtx, pointer.Event{Kind: pointer.Move, Position: start}, viewport) || !u.rotation.Hover {
@@ -80,8 +80,8 @@ func TestRotationPointerRoutingReleaseOutsideImage(t *testing.T) {
 	u.handleCanvasPointer(gtx, nil, src.Bounds(), canvas, viewport)
 	router.Frame(gtx.Ops)
 	gtx.Ops.Reset()
-	handle := rotationHandleRect(viewport, c.VisibleCropRect())
-	start := f32.Pt(float32(handle.Min.X+9), float32(handle.Min.Y+9))
+	handle := rotationHandleRect(unit.Metric{}, viewport, c.VisibleCropRect())
+	start := layout.FPt(handle.Min.Add(handle.Size().Div(2)))
 	router.Queue(
 		pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, PointerID: 1, Buttons: pointer.ButtonPrimary, Position: start},
 		pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, PointerID: 1, Buttons: pointer.ButtonPrimary, Position: f32.Pt(300, 110)},
@@ -145,10 +145,15 @@ func TestRotationQuantizationAndCropTargetSeparation(t *testing.T) {
 	}
 	for _, y := range []int{0, 50} {
 		viewport := coords.Viewport{Source: image.Rect(0, 0, 100, 80), View: image.Rect(0, y, 100, 80+y), Scale: 1}
-		handle := rotationHandleRect(viewport, viewport.Source)
 		top := viewport.SourceToView(image.Pt(50, 0))
-		if top.In(handle) || handle.Intersect(image.Rect(top.X-4, top.Y-4, top.X+5, top.Y+5)) != (image.Rectangle{}) {
-			t.Fatal("rotation target overlaps crop target")
+		for _, scale := range []float32{1, 1.75, 3} {
+			handle := rotationHandleRect(unit.Metric{PxPerDp: scale}, viewport, viewport.Source)
+			if top.In(handle) || handle.Overlaps(image.Rect(top.X-4, top.Y-4, top.X+5, top.Y+5)) || handle.Min.Y < 0 {
+				t.Fatalf("rotation target %v at %.2fx overlaps the crop target or leaves the canvas", handle, scale)
+			}
+			if want := int(22*scale) - 1; handle.Dx() < want {
+				t.Fatalf("rotation target is %dpx wide at %.2fx, want at least %d", handle.Dx(), scale, want)
+			}
 		}
 	}
 }

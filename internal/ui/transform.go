@@ -13,7 +13,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget/material"
 
 	"instantcapture/internal/coords"
 	"instantcapture/internal/workflow"
@@ -28,14 +27,15 @@ type rotationGesture struct {
 	Degrees int
 }
 
-func rotationHandleRect(viewport coords.Viewport, crop image.Rectangle) image.Rectangle {
+func rotationHandleRect(metric unit.Metric, viewport coords.Viewport, crop image.Rectangle) image.Rectangle {
 	top := viewport.SourceToView(image.Pt((crop.Min.X+crop.Max.X)/2, crop.Min.Y))
 	// Keep a separate target when the image touches the top of the canvas.
-	y := top.Y - 24
-	if y < 10 {
-		y = top.Y + 18
+	half := metric.Dp(unit.Dp(11))
+	y := top.Y - metric.Dp(unit.Dp(24))
+	if y <= half {
+		y = top.Y + metric.Dp(unit.Dp(20))
 	}
-	return image.Rect(top.X-9, y-9, top.X+9, y+9)
+	return image.Rect(top.X-half, y-half, top.X+half, y+half)
 }
 
 func rotationAngle(center, point f32.Point) float64 {
@@ -77,7 +77,7 @@ func (u *windowUI) handleRotationPointer(gtx layout.Context, pe pointer.Event, v
 		u.rotation.Hover = false
 		return false
 	}
-	hit := image.Pt(int(pe.Position.X), int(pe.Position.Y)).In(rotationHandleRect(viewport, u.controller.VisibleCropRect()))
+	hit := image.Pt(int(pe.Position.X), int(pe.Position.Y)).In(rotationHandleRect(gtx.Metric, viewport, u.controller.VisibleCropRect()))
 	switch pe.Kind {
 	case pointer.Enter, pointer.Move:
 		u.rotation.Hover = hit
@@ -110,18 +110,16 @@ func (u *windowUI) drawRotationHandle(gtx layout.Context, viewport coords.Viewpo
 	if u.controller.Mode != workflow.ModeEditing || u.textEditing || u.cropDragging {
 		return
 	}
-	rect := rotationHandleRect(viewport, u.controller.VisibleCropRect())
+	rect := rotationHandleRect(gtx.Metric, viewport, u.controller.VisibleCropRect())
 	c := color.NRGBA{R: 125, G: 211, B: 252, A: 255}
 	if u.rotation.Hover {
 		c = color.NRGBA{R: 255, G: 210, B: 80, A: 255}
 	}
 	paint.FillShape(gtx.Ops, color.NRGBA{R: 15, G: 23, B: 42, A: 255}, clip.Ellipse(rect).Op(gtx.Ops))
 	defer op.Offset(rect.Min).Push(gtx.Ops).Pop()
-	gtx.Constraints = layout.Exact(rect.Size())
-	label := material.Body2(u.theme, "↻")
-	label.Color = c
-	label.TextSize = unit.Sp(16)
-	layout.Center.Layout(gtx, label.Layout)
+	inset := rect.Dx() / 6
+	defer op.Offset(image.Pt(inset, inset)).Push(gtx.Ops).Pop()
+	drawGlyph(gtx.Ops, "rotate", float32(rect.Dx()-2*inset), c)
 }
 
 func (u *windowUI) drawRotationPreview(gtx layout.Context, img image.Image, viewport coords.Viewport) {
