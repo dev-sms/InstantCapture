@@ -358,6 +358,8 @@ func (u *windowUI) applyHotkeyBinding(binding hotkey.Binding) {
 	}
 	nextConfig := u.appConfig
 	nextConfig.Hotkey = binding.Name
+	nextConfig.PrintScreenTaken = false // Set only while PrintScreen is the shortcut.
+	returnKey := u.appConfig.PrintScreenTaken
 	save := u.saveConfig
 	if save == nil {
 		save = config.Save
@@ -380,9 +382,14 @@ func (u *windowUI) applyHotkeyBinding(binding hotkey.Binding) {
 	u.status = "단축키 변경: " + binding.Name
 	if hotkeyClosesMenus(binding.Name) {
 		u.showToastDetail(u.status, "Alt를 누르면 열려 있던 우클릭 메뉴가 닫힙니다")
-		return
+	} else if u.printScreenConflict() {
+		u.showToastDetail(u.status, "Windows 캡처 도구도 이 키를 씁니다")
+	} else {
+		u.showToast(u.status)
 	}
-	u.showToast(u.status)
+	if returnKey {
+		u.returnPrintScreen()
+	}
 }
 
 // hotkeyClosesMenus reports whether the shortcut uses Alt, which makes Windows

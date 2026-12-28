@@ -305,6 +305,10 @@ type windowUI struct {
 	registrar               *hotkey.GlobalRegistrar
 	captureHotkey           func()
 	rebindHotkey            func(hotkey.Binding, func()) error
+	reregisterHotkey        func() error
+	snippingUsesKey         func() bool
+	setSnippingUsesKey      func(bool) error
+	takePrintScreenButton   widget.Clickable
 	saveConfig              func(config.Config) error
 	copyImage               func() error
 	exports                 *taskQueue
@@ -575,6 +579,15 @@ func RunMainWindow(ctx context.Context) error {
 	binding, _ := hotkey.ParseBinding(ui.appConfig.Hotkey)
 	if err := registrar.RegisterCaptureBinding(binding, ui.captureHotkey); err != nil {
 		ui.status = "전역 단축키 등록 실패: " + err.Error()
+	}
+	ui.reregisterHotkey = func() error {
+		current, _ := hotkey.ParseBinding(ui.appConfig.Hotkey)
+		return registrar.Reregister(current, ui.captureHotkey)
+	}
+	ui.snippingUsesKey = platformwindows.SnippingToolUsesPrintScreen
+	ui.setSnippingUsesKey = platformwindows.SetSnippingToolUsesPrintScreen
+	if ui.printScreenConflict() {
+		ui.showToastDetail("Windows 캡처 도구도 PrintScreen을 씁니다", "설정의 일반에서 바꿀 수 있습니다")
 	}
 	windowEvents := forwardWindowEvents(ctx, w)
 	var ops op.Ops
@@ -1301,6 +1314,9 @@ func (u *windowUI) handleButtons(gtx layout.Context, w *app.Window) {
 	for u.hotkeyButton.Clicked(gtx) {
 		u.beginHotkeyCapture()
 		w.Invalidate()
+	}
+	for u.takePrintScreenButton.Clicked(gtx) {
+		u.takePrintScreen()
 	}
 	for u.hotkeyActionButton.Clicked(gtx) {
 		u.appConfig.HotkeyOpensWindow = !u.appConfig.HotkeyOpensWindow

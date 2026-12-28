@@ -55,6 +55,12 @@ func (r *GlobalRegistrar) RebindCapture(binding Binding, callback func()) error 
 	return nil
 }
 
+// Reregister drops the current shortcut and registers binding again.
+func (r *GlobalRegistrar) Reregister(binding Binding, callback func()) error {
+	r.unregisterAll()
+	return r.RegisterCaptureBinding(binding, callback)
+}
+
 func (r *GlobalRegistrar) Close() {
 	r.unregisterAll()
 }

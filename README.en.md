@@ -56,6 +56,10 @@ Use this for things that close when you press the hotkey, such as context menus.
 
 A hotkey that includes `Alt` closes open menus as soon as `Alt` is pressed. If you often capture menus, choose one without it, such as `PrintScreen`.
 
+### Using the PrintScreen key
+
+You can set the hotkey to `PrintScreen` under `일반` (general) in the settings. If the Windows Snipping Tool is using that key, a notice appears below the hotkey, and `끄고 InstantCapture로 쓰기` (turn it off and use InstantCapture) turns off the Windows setting for you. Choosing another hotkey turns it back on, so do that before removing the app. `Win+Shift+S` keeps working.
+
 ### Scroll capture
 
 Drag over the part of a window to capture. InstantCapture scrolls down, stitches the result, and returns to where the page was. Press `Esc` to cancel. The result is taller than the screen, so it opens in the editor window.

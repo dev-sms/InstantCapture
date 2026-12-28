@@ -93,6 +93,8 @@ func (u *windowUI) layoutSettings(gtx layout.Context) layout.Dimensions {
 	})
 }
 
+var hintWarning = color.NRGBA{R: 250, G: 204, B: 100, A: 255}
+
 var captureDelayOptions = [...]int{0, 3, 5}
 
 func captureDelayLabel(seconds int) string {
@@ -283,12 +285,15 @@ func (u *windowUI) layoutGeneralSettings(gtx layout.Context) layout.Dimensions {
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if u.printScreenConflict() {
+				return u.layoutPrintScreenConflict(gtx)
+			}
 			if !hotkeyClosesMenus(u.appConfig.Hotkey) {
 				return layout.Dimensions{}
 			}
 			label := material.Body2(u.theme, "Alt를 누르면 열려 있던 우클릭 메뉴가 닫힙니다. 메뉴를 찍으려면 PrintScreen처럼 Alt가 없는 단축키나 캡처 지연을 쓰세요.")
 			label.TextSize = unit.Sp(12)
-			label.Color = color.NRGBA{R: 250, G: 204, B: 100, A: 255}
+			label.Color = hintWarning
 			return label.Layout(gtx)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {

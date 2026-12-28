@@ -40,6 +40,7 @@ func (r ScreenRegion) Rect() image.Rectangle {
 
 type Config struct {
 	Hotkey            string `json:"hotkey"`
+	PrintScreenTaken  bool   `json:"print_screen_taken,omitempty"`
 	HotkeyOpensWindow bool   `json:"hotkey_opens_window"`
 	// EditAfterCapture is only read, to migrate configs older than version 3.
 	EditAfterCapture    *bool               `json:"edit_after_capture,omitempty"`
